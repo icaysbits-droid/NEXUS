@@ -8,6 +8,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogActions from '@mui/material/DialogActions';
+import nexusIcon from '../../assets/iconos/nexus_icon.png';
 import '../../css/core_control.css';
 
 // Iconos de Gobierno y Monitoreo
@@ -54,6 +55,14 @@ function HierarchyIcon(props) {
       <path d="M12 2L2 7l10 5 10-5-10-5z" fill="none" stroke="currentColor" strokeWidth="2" />
       <path d="M2 17l10 5 10-5" fill="none" stroke="currentColor" strokeWidth="2" />
       <path d="M2 12l10 5 10-5" fill="none" stroke="currentColor" strokeWidth="2" />
+    </SvgIcon>
+  );
+}
+
+function WhatsAppCoreIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2M12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.15 12.04 20.15C10.56 20.15 9.11 19.76 7.85 19L7.55 18.83L4.43 19.65L5.26 16.61L5.06 16.29C4.24 14.99 3.81 13.47 3.81 11.91C3.81 7.37 7.5 3.67 12.05 3.67M9.53 7.07C9.33 7.07 9.09 7.14 8.89 7.36C8.68 7.58 8.08 8.14 8.08 9.29C8.08 10.43 8.91 11.53 9.02 11.69C9.14 11.85 10.63 14.16 12.92 15.15C13.47 15.39 13.9 15.54 14.23 15.65C14.78 15.82 15.28 15.8 15.68 15.74C16.12 15.67 17.04 15.18 17.23 14.64C17.42 14.11 17.42 13.65 17.36 13.56C17.3 13.46 17.15 13.41 16.92 13.29C16.69 13.18 15.57 12.63 15.36 12.55C15.15 12.47 15 12.43 14.85 12.66C14.69 12.89 14.25 13.41 14.12 13.56C13.99 13.71 13.86 13.73 13.63 13.61C13.4 13.5 12.66 13.26 11.78 12.47C11.1 11.86 10.64 11.11 10.5 10.88C10.38 10.65 10.49 10.53 10.6 10.42C10.71 10.31 10.84 10.13 10.96 10C11.08 9.87 11.12 9.77 11.2 9.61C11.28 9.45 11.24 9.32 11.18 9.2C11.12 9.09 10.64 7.91 10.44 7.42C10.24 6.95 10.04 7.01 9.89 7C9.75 7 9.53 7.07 9.53 7.07Z" fill="currentColor"/>
     </SvgIcon>
   );
 }
@@ -127,10 +136,17 @@ export default function CoreNav({ activeCoreTab = 'resumen', setActiveCoreTab, u
           {/* Identidad visual Nivel 1 */}
           <div className="core-brand">
             <div className="core-brand-left">
-              <svg width="32" height="18" viewBox="0 0 54 28" fill="none" style={{ flexShrink: 0 }}>
-                <circle cx="14" cy="14" r="14" fill="#38bdf8" />
-                <circle cx="40" cy="14" r="14" fill="#ffffff" />
-              </svg>
+              <img
+                src={nexusIcon}
+                alt="NEXUS"
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  objectFit: 'contain',
+                  flexShrink: 0,
+                  display: 'block'
+                }}
+              />
               {!collapsed && (
                 <div className="core-brand-text">
                   <span className="core-brand-title">ICAYS NEXUS</span>
@@ -224,6 +240,17 @@ export default function CoreNav({ activeCoreTab = 'resumen', setActiveCoreTab, u
               >
                 <HierarchyIcon />
                 {!collapsed && <span>Roles y Áreas</span>}
+              </button>
+            </Tooltip>
+
+            <Tooltip title="Canales WhatsApp (Meta API)" placement="right" arrow disableHoverListener={!collapsed}>
+              <button
+                type="button"
+                className={`core-nav-item ${activeCoreTab === 'canales-whatsapp' ? 'active' : ''}`}
+                onClick={() => setActiveCoreTab('canales-whatsapp')}
+              >
+                <span style={{ color: '#25D366', display: 'inline-flex', alignItems: 'center' }}><WhatsAppCoreIcon /></span>
+                {!collapsed && <span>Canales WhatsApp</span>}
               </button>
             </Tooltip>
           </nav>

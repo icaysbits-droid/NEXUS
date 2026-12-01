@@ -4,10 +4,14 @@ import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import SvgIcon from '@mui/material/SvgIcon';
 import Tooltip from '@mui/material/Tooltip';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
+import CircularProgress from '@mui/material/CircularProgress';
 import CotizacionDrawer from './CotizacionDrawer';
 import { useClientes } from '../../hooks/useClientes';
 import { useModelCot } from '../../hooks/useModelCot';
 import { useCotizaciones } from '../../hooks/useCotizaciones';
+import { whatsappService, enviarCotizacionWhatsApp } from '../../services/whatsappService';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
 import '../../css/ListaGeneral.css';
@@ -78,6 +82,14 @@ function WarningAlertIcon(props) {
   );
 }
 
+function WhatsAppTableIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 15 }}>
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2M12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.15 12.04 20.15C10.56 20.15 9.11 19.76 7.85 19L7.55 18.83L4.43 19.65L5.26 16.61L5.06 16.29C4.24 14.99 3.81 13.47 3.81 11.91C3.81 7.37 7.5 3.67 12.05 3.67M9.53 7.07C9.33 7.07 9.09 7.14 8.89 7.36C8.68 7.58 8.08 8.14 8.08 9.29C8.08 10.43 8.91 11.53 9.02 11.69C9.14 11.85 10.63 14.16 12.92 15.15C13.47 15.39 13.9 15.54 14.23 15.65C14.78 15.82 15.28 15.8 15.68 15.74C16.12 15.67 17.04 15.18 17.23 14.64C17.42 14.11 17.42 13.65 17.36 13.56C17.3 13.46 17.15 13.41 16.92 13.29C16.69 13.18 15.57 12.63 15.36 12.55C15.15 12.47 15 12.43 14.85 12.66C14.69 12.89 14.25 13.41 14.12 13.56C13.99 13.71 13.86 13.73 13.63 13.61C13.4 13.5 12.66 13.26 11.78 12.47C11.1 11.86 10.64 11.11 10.5 10.88C10.38 10.65 10.49 10.53 10.6 10.42C10.71 10.31 10.84 10.13 10.96 10C11.08 9.87 11.12 9.77 11.2 9.61C11.28 9.45 11.24 9.32 11.18 9.2C11.12 9.09 10.64 7.91 10.44 7.42C10.24 6.95 10.04 7.01 9.89 7C9.75 7 9.53 7.07 9.53 7.07Z" fill="currentColor"/>
+    </SvgIcon>
+  );
+}
+
 export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotizaciones', setActiveTab }) {
   // Cotizaciones desde la base de datos viva
   const {
@@ -103,6 +115,17 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
   const [editingCell, setEditingCell] = useState({ id: null, field: null });
   const [editValue, setEditValue] = useState('');
   const savingCellRef = useRef(false);
+
+  // Notificación del envío automático por WhatsApp
+  const [whatsappToast, setWhatsappToast] = useState({
+    open: false,
+    severity: 'success',
+    message: ''
+  });
+
+  // Estado de despacho interactivo por WhatsApp
+  const [enviandoWhatsAppId, setEnviandoWhatsAppId] = useState(null);
+  const [enviadosWhatsAppMap, setEnviadosWhatsAppMap] = useState({});
 
   // Clientes y modelos desde la base de datos
   const { clientes } = useClientes();
@@ -151,8 +174,113 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
     return { totalMonto, aprobadas, pendientes };
   }, [cotizaciones]);
 
+  const resolveClienteDeCotizacion = (c) => {
+    if (c.cliente && (c.cliente.telefono || c.cliente.razonSocial)) return c.cliente;
+    if (c.clienteId) {
+      const found = clientes.find((cli) => String(cli.id) === String(c.clienteId));
+      if (found) return found;
+    }
+    return c.cliente || {};
+  };
+
+  /**
+   * Pre-flight Check y despacho vía Meta Cloud API
+   * Requerimiento 2: Despacho de cotización por WhatsApp
+   */
+  const handleEnviarCotizacionWhatsApp = async (cotizacion) => {
+    const cliente = resolveClienteDeCotizacion(cotizacion);
+    const rawTelefono = cliente?.telefono || cliente?.telefonoContacto || '';
+
+    // A.1: Validar que el cliente tenga teléfono registrado
+    if (!rawTelefono || !rawTelefono.trim()) {
+      setWhatsappToast({
+        open: true,
+        severity: 'warning',
+        message: `El cliente "${getClienteNombre(cotizacion)}" no tiene teléfono registrado.`
+      });
+      return;
+    }
+
+    // A.2: Limpiar caracteres no numéricos
+    const telLimpio = rawTelefono.replace(/\D/g, '');
+
+    // A.3: Validar longitud mínima de 10 dígitos
+    if (telLimpio.length < 10) {
+      setWhatsappToast({
+        open: true,
+        severity: 'warning',
+        message: 'El teléfono registrado del cliente no es válido (mínimo 10 dígitos).'
+      });
+      return;
+    }
+
+    // A.4: Prefijo nacional +52
+    const telConPrefijo = telLimpio.startsWith('52') ? telLimpio : `52${telLimpio}`;
+    const telNacionalFormat = `+52 ${telConPrefijo.slice(-10)}`;
+
+    setEnviandoWhatsAppId(cotizacion.id);
+
+    try {
+      let res = null;
+      try {
+        res = await whatsappService.enviarCotizacion(cotizacion.id);
+      } catch (backendEndpointErr) {
+        console.warn('Fallback a enviarCotizacionWhatsApp template:', backendEndpointErr.message);
+        res = await enviarCotizacionWhatsApp({
+          telefonoDestino: telConPrefijo,
+          clienteNombre: getClienteNombre(cotizacion),
+          folioCotizacion: cotizacion.folio || 'N/A',
+          montoTotal: `$${parseMonto(cotizacion.montoTotal).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN`,
+          ejecutivaNombre: `${user?.nombre || 'Ejecutiva'} ${user?.apellido || ''}`.trim()
+        });
+      }
+
+      const fechaActual = new Date().toLocaleDateString('es-MX', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      });
+      const aliasLinea = res?.linea || 'Línea Oficial Ventas';
+
+      setEnviadosWhatsAppMap((prev) => ({
+        ...prev,
+        [cotizacion.id]: {
+          enviado: true,
+          fecha: fechaActual,
+          aliasLinea
+        }
+      }));
+
+      // C) Feedback de éxito:
+      // ✅ "Cotización COT-XXXX enviada exitosamente a +52 {teléfono} mediante la línea {aliasLinea}."
+      setWhatsappToast({
+        open: true,
+        severity: 'success',
+        message: `Cotización ${cotizacion.folio || 'COT'} enviada exitosamente a ${telNacionalFormat} mediante la línea ${aliasLinea}.`
+      });
+
+      if (loadCotizaciones) {
+        loadCotizaciones().catch(() => {});
+      }
+    } catch (err) {
+      console.error('Error al despachar por WhatsApp:', err);
+      // C) Feedback de error:
+      // ⚠️ "No se pudo entregar el mensaje por WhatsApp: El número no está activo en WhatsApp o Meta rechazó la entrega. Por favor comparta la cotización por correo."
+      setWhatsappToast({
+        open: true,
+        severity: 'warning',
+        message: 'No se pudo entregar el mensaje por WhatsApp: El número no está activo en WhatsApp o Meta rechazó la entrega. Por favor comparta la cotización por correo.'
+      });
+    } finally {
+      setEnviandoWhatsAppId(null);
+    }
+  };
+
   const handleCrearCotizacion = async (payload) => {
-    await crearNuevaCotizacion(payload);
+    const nuevaCotizacion = await crearNuevaCotizacion(payload);
+    if (nuevaCotizacion) {
+      await handleEnviarCotizacionWhatsApp(nuevaCotizacion);
+    }
   };
 
   // Extrae el valor actual editable de una celda según el campo
@@ -462,7 +590,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                   <col style={{ width: '135px' }} /> {/* Emisión */}
                   <col style={{ width: '135px' }} /> {/* Vigencia */}
                   <col style={{ width: '125px' }} /> {/* Estatus */}
-                  <col style={{ width: '125px' }} /> {/* Acciones */}
+                  <col style={{ minWidth: '240px' }} /> {/* Acciones */}
                 </colgroup>
                 <thead>
                   <tr>
@@ -589,7 +717,93 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                             )}
                           </td>
                           <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                              {/* Botón / Estado interactivo WhatsApp */}
+                              {(() => {
+                                const infoEnviado = enviadosWhatsAppMap[c.id] || (c.whatsappEnviado ? {
+                                  fecha: c.whatsappFechaEnvio ? new Date(c.whatsappFechaEnvio).toLocaleDateString('es-MX') : 'recientemente',
+                                  aliasLinea: c.canalWhatsApp?.aliasLinea || 'Línea Oficial'
+                                } : null);
+                                const isEnviado = Boolean(infoEnviado);
+                                const isEnviando = enviandoWhatsAppId === c.id;
+
+                                if (isEnviado) {
+                                  return (
+                                    <Tooltip
+                                      title={`Enviado el ${infoEnviado.fecha} vía ${infoEnviado.aliasLinea}`}
+                                      arrow
+                                    >
+                                      <span
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px',
+                                          backgroundColor: '#dcfce7',
+                                          color: '#15803d',
+                                          fontSize: '11px',
+                                          fontWeight: 700,
+                                          padding: '3px 8px',
+                                          borderRadius: '999px',
+                                          border: '1px solid #bbf7d0',
+                                          cursor: 'default'
+                                        }}
+                                      >
+                                        <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#16a34a' }} />
+                                        WhatsApp Enviado
+                                      </span>
+                                    </Tooltip>
+                                  );
+                                }
+
+                                if (isEnviando) {
+                                  return (
+                                    <Button
+                                      size="small"
+                                      disabled
+                                      startIcon={<CircularProgress size={12} color="inherit" />}
+                                      sx={{
+                                        fontSize: '11px',
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        color: '#047857',
+                                        backgroundColor: '#ecfdf5',
+                                        borderRadius: '6px',
+                                        padding: '2px 8px',
+                                        minWidth: 'auto'
+                                      }}
+                                    >
+                                      Enviando a Meta...
+                                    </Button>
+                                  );
+                                }
+
+                                return (
+                                  <Tooltip title="Enviar cotización a WhatsApp del cliente" arrow>
+                                    <Button
+                                      size="small"
+                                      onClick={() => handleEnviarCotizacionWhatsApp(c)}
+                                      startIcon={<WhatsAppTableIcon />}
+                                      sx={{
+                                        fontSize: '11px',
+                                        textTransform: 'none',
+                                        fontWeight: 700,
+                                        color: '#ffffff',
+                                        backgroundColor: '#25D366',
+                                        borderRadius: '6px',
+                                        padding: '3px 8px',
+                                        minWidth: 'auto',
+                                        boxShadow: '0 1px 2px rgba(37,211,102,0.3)',
+                                        '&:hover': {
+                                          backgroundColor: '#1eb855'
+                                        }
+                                      }}
+                                    >
+                                      Enviar a WhatsApp
+                                    </Button>
+                                  </Tooltip>
+                                );
+                              })()}
+
                               <Tooltip title="Descargar cotización" arrow>
                                 <IconButton
                                   size="small"
@@ -720,6 +934,23 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         user={user}
         totalCotizaciones={cotizaciones.length}
       />
+
+      {/* Notificación del envío automático de WhatsApp */}
+      <Snackbar
+        open={whatsappToast.open}
+        autoHideDuration={6000}
+        onClose={() => setWhatsappToast((prev) => ({ ...prev, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert
+          onClose={() => setWhatsappToast((prev) => ({ ...prev, open: false }))}
+          severity={whatsappToast.severity}
+          variant="filled"
+          sx={{ width: '100%' }}
+        >
+          {whatsappToast.message}
+        </Alert>
+      </Snackbar>
     </div>
   );
 }

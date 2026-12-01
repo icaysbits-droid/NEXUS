@@ -8,6 +8,7 @@ import CoreGlobalClients from './CoreGlobalClients';
 import CoreLicencias from './CoreLicencias';
 import CoreHistorial from './CoreHistorial';
 import CoreSystemHealth from './CoreSystemHealth';
+import JefaCanalesWhatsApp from '../jefa-ventas/JefaCanalesWhatsApp';
 
 export default function CoreControlShell({ user, onLogout }) {
   const [activeCoreTab, setActiveCoreTab] = useState('resumen');
@@ -64,6 +65,8 @@ export default function CoreControlShell({ user, onLogout }) {
           <main className="core-main">
             {activeCoreTab === 'usuarios' ? (
               <CoreUserManager />
+            ) : activeCoreTab === 'canales-whatsapp' ? (
+              <JefaCanalesWhatsApp isSuperAdmin={true} />
             ) : activeCoreTab === 'licencias' ? (
               <CoreLicencias />
             ) : activeCoreTab === 'historial' ? (

@@ -1,0 +1,28 @@
+# ==========================================
+# Secretos y variables de entorno (NUNCA subir a Git)
+# ==========================================
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# ==========================================
+# Dependencias, compilados y artefactos
+# ==========================================
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+target/
+**/target/
+
+# ==========================================
+# Logs, sistema operativo e IDE
+# ==========================================
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

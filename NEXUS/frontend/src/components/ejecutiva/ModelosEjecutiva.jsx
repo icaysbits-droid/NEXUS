@@ -45,7 +45,7 @@ function WarningAlertIcon(props) {
   );
 }
 
-export default function ModelosEjecutiva({ user, onLogout, activeTab = 'modelos', setActiveTab }) {
+export default function ModelosEjecutiva({ user, onLogout, activeTab = 'modelos', setActiveTab, embedded = false }) {
   const {
     modelCoti: modelos,
     loading,
@@ -230,17 +230,9 @@ export default function ModelosEjecutiva({ user, onLogout, activeTab = 'modelos'
     );
   };
 
-  return (
-    <div className="ejecutiva-layout">
-      <EjecutivaNav
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        user={user}
-        onLogout={onLogout}
-      />
-
-      <main className="ejecutiva-main">
-        <div className="cotizaciones-container">
+  const contenido = (
+    <>
+      <div className="cotizaciones-container">
           <header className="cotizaciones-header">
             <div className="cotizaciones-titulo">
               <h2>Catálogo de Modelos y Matrices 2025</h2>
@@ -505,8 +497,6 @@ export default function ModelosEjecutiva({ user, onLogout, activeTab = 'modelos'
             </div>
           </div>
         )}
-      </main>
-
       {/* Drawer Lateral para Alta / Edición de Modelos */}
       <ModeloDrawer
         open={openDrawer}
@@ -514,6 +504,22 @@ export default function ModelosEjecutiva({ user, onLogout, activeTab = 'modelos'
         onSave={createModeloCoti}
         modelosExistentes={modelos}
       />
+    </>
+  );
+
+  if (embedded) {
+    return contenido;
+  }
+
+  return (
+    <div className="ejecutiva-layout">
+      <EjecutivaNav
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        user={user}
+        onLogout={onLogout}
+      />
+      <main className="ejecutiva-main">{contenido}</main>
     </div>
   );
 }

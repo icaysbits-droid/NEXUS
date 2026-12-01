@@ -1,16 +1,17 @@
 version: '3.8'
 
-services:  
+services:
   database:
     image: postgres:16-alpine
     container_name: nexus-database
     restart: always
     environment:
-      POSTGRES_DB: nexus_db
-      POSTGRES_USER: nexus_user
-      POSTGRES_PASSWORD: nexus_password
+      POSTGRES_DB: ${POSTGRES_DB:-nexus_db}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5432:5432"
+      # Puerto 5433 en host (evita bloqueo de Hyper-V/WinNAT en 5432); interno sigue siendo 5432
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks:
@@ -22,15 +23,20 @@ services:
       dockerfile: Dockerfile
     container_name: nexus-backend
     restart: always
-    ports: 
+    ports:
       - "8080:8080"
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://database:5432/nexus_db
-      - SPRING_DATASOURCE_USERNAME=nexus_user
-      - SPRING_DATASOURCE_PASSWORD=nexus_password
-      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
-      - JWT_SECRET=${JWT_SECRET:-9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08e4c7b9a2d1f3e5a7c9b0d2e4f6a8b1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a2}
-      - JWT_EXPIRATION=86400000
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-dev}
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://database:5432/${POSTGRES_DB:-nexus_db}
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
+      - SPRING_JPA_HIBERNATE_DDL_AUTO=${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}
+      - SPRING_JPA_SHOW_SQL=${SPRING_JPA_SHOW_SQL:-false}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRATION=${JWT_EXPIRATION:-86400000}
+      - NEXUS_INIT_ADMIN_EMAIL=${NEXUS_INIT_ADMIN_EMAIL:-}
+      - NEXUS_INIT_ADMIN_PASSWORD=${NEXUS_INIT_ADMIN_PASSWORD:-}
+      - NEXUS_DEV_EJECUTIVA_PASSWORD=${NEXUS_DEV_EJECUTIVA_PASSWORD:-}
     depends_on:
       - database
     networks:
@@ -44,8 +50,10 @@ services:
     restart: always
     ports:
       - "5173:5173"
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:8080/api}
     depends_on:
-      - backend 
+      - backend
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -57,4 +65,4 @@ networks:
     driver: bridge
 
 volumes:
-  pgdata: 
+  pgdata:

@@ -1,9 +1,14 @@
 import { useState, useMemo } from 'react';
 import IconButton from '@mui/material/IconButton';
+import Button from '@mui/material/Button';
 import SvgIcon from '@mui/material/SvgIcon';
 import Tooltip from '@mui/material/Tooltip';
+import CircularProgress from '@mui/material/CircularProgress';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
 import EjecutivaNav from './EjecutivaNav';
 import SolicitudServicioPdfModal from './SolicitudServicioPdfModal';
+import { whatsappService, enviarCotizacionWhatsApp } from '../../services/whatsappService';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
 import '../../css/ListaGeneral.css';
@@ -58,6 +63,14 @@ function EyeIcon(props) {
   return (
     <SvgIcon {...props} sx={{ fontSize: 15 }}>
       <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" />
+    </SvgIcon>
+  );
+}
+
+function WhatsAppListIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 14 }}>
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2M12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.15 12.04 20.15C10.56 20.15 9.11 19.76 7.85 19L7.55 18.83L4.43 19.65L5.26 16.61L5.06 16.29C4.24 14.99 3.81 13.47 3.81 11.91C3.81 7.37 7.5 3.67 12.05 3.67M9.53 7.07C9.33 7.07 9.09 7.14 8.89 7.36C8.68 7.58 8.08 8.14 8.08 9.29C8.08 10.43 8.91 11.53 9.02 11.69C9.14 11.85 10.63 14.16 12.92 15.15C13.47 15.39 13.9 15.54 14.23 15.65C14.78 15.82 15.28 15.8 15.68 15.74C16.12 15.67 17.04 15.18 17.23 14.64C17.42 14.11 17.42 13.65 17.36 13.56C17.3 13.46 17.15 13.41 16.92 13.29C16.69 13.18 15.57 12.63 15.36 12.55C15.15 12.47 15 12.43 14.85 12.66C14.69 12.89 14.25 13.41 14.12 13.56C13.99 13.71 13.86 13.73 13.63 13.61C13.4 13.5 12.66 13.26 11.78 12.47C11.1 11.86 10.64 11.11 10.5 10.88C10.38 10.65 10.49 10.53 10.6 10.42C10.71 10.31 10.84 10.13 10.96 10C11.08 9.87 11.12 9.77 11.2 9.61C11.28 9.45 11.24 9.32 11.18 9.2C11.12 9.09 10.64 7.91 10.44 7.42C10.24 6.95 10.04 7.01 9.89 7C9.75 7 9.53 7.07 9.53 7.07Z" fill="currentColor"/>
     </SvgIcon>
   );
 }
@@ -279,6 +292,11 @@ export default function ListaGeneralEjecutiva({ user, onLogout, activeTab = 'lis
   const [carpetaAbiertaId, setCarpetaAbiertaId] = useState(null);
   const [servicioPdfModal, setServicioPdfModal] = useState(null);
 
+  // Estados de WhatsApp para el Historial de Servicios
+  const [enviandoWhatsAppId, setEnviandoWhatsAppId] = useState(null);
+  const [enviadosWhatsAppMap, setEnviadosWhatsAppMap] = useState({});
+  const [whatsappToast, setWhatsappToast] = useState({ open: false, severity: 'success', message: '' });
+
   // Carpeta seleccionada en el Modal
   const carpetaSeleccionada = useMemo(
     () => carpetas.find((c) => c.id === carpetaAbiertaId) || null,
@@ -384,6 +402,70 @@ export default function ListaGeneralEjecutiva({ user, onLogout, activeTab = 'lis
       return matchTexto && matchVista;
     });
   }, [carpetas, busqueda, vistaCartelera]);
+
+  // Pre-flight check y despacho de cotización por WhatsApp
+  const handleEnviarWhatsAppSrv = async (srv, carpeta) => {
+    const rawTelefono = carpeta?.telefono || '';
+
+    if (!rawTelefono || !rawTelefono.trim()) {
+      setWhatsappToast({
+        open: true,
+        severity: 'warning',
+        message: `El cliente no tiene teléfono registrado para la cotización ${srv.folio_cotizacion}.`
+      });
+      return;
+    }
+
+    const telLimpio = rawTelefono.replace(/\D/g, '');
+    if (telLimpio.length < 10) {
+      setWhatsappToast({
+        open: true,
+        severity: 'warning',
+        message: 'El teléfono registrado del cliente no es válido (mínimo 10 dígitos).'
+      });
+      return;
+    }
+
+    const telConPrefijo = telLimpio.startsWith('52') ? telLimpio : `52${telLimpio}`;
+    const telFormateado = `+52 ${telConPrefijo.slice(-10)}`;
+
+    setEnviandoWhatsAppId(srv.id);
+
+    try {
+      await enviarCotizacionWhatsApp({
+        telefonoDestino: telConPrefijo,
+        clienteNombre: srv.razon_social_servicio || carpeta.nombre_carpeta || 'Cliente',
+        folioCotizacion: srv.folio_cotizacion || 'COT',
+        montoTotal: `$${(srv.monto || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN`,
+        ejecutivaNombre: `${user?.nombre || 'Ejecutiva'} ${user?.apellido || ''}`.trim()
+      });
+
+      const fechaActual = new Date().toLocaleDateString('es-MX');
+      setEnviadosWhatsAppMap((prev) => ({
+        ...prev,
+        [srv.id]: {
+          enviado: true,
+          fecha: fechaActual,
+          aliasLinea: 'Línea Oficial Ventas'
+        }
+      }));
+
+      setWhatsappToast({
+        open: true,
+        severity: 'success',
+        message: `Cotización ${srv.folio_cotizacion} enviada exitosamente a ${telFormateado} mediante la línea institucional.`
+      });
+    } catch (err) {
+      console.error('Error al enviar WhatsApp:', err);
+      setWhatsappToast({
+        open: true,
+        severity: 'warning',
+        message: 'No se pudo entregar el mensaje por WhatsApp: El número no está activo en WhatsApp o Meta rechazó la entrega. Por favor comparta la cotización por correo.'
+      });
+    } finally {
+      setEnviandoWhatsAppId(null);
+    }
+  };
 
   // Abrir carpeta
   const handleAbrirCarpeta = (carpeta) => {
@@ -670,12 +752,13 @@ export default function ListaGeneralEjecutiva({ user, onLogout, activeTab = 'lis
                       <th>Análisis / Modelo Normativo</th>
                       <th>Fecha</th>
                       <th>Estatus</th>
+                      <th style={{ textAlign: 'center' }}>WhatsApp Oficial</th>
                     </tr>
                   </thead>
                   <tbody>
                     {carpetaSeleccionada.servicios.length === 0 ? (
                       <tr>
-                        <td colSpan={6} style={{ textAlign: 'center', padding: '34px', color: '#64748b' }}>
+                        <td colSpan={7} style={{ textAlign: 'center', padding: '34px', color: '#64748b' }}>
                           No hay servicios registrados en esta carpeta.
                         </td>
                       </tr>
@@ -720,6 +803,85 @@ export default function ListaGeneralEjecutiva({ user, onLogout, activeTab = 'lis
                               <span className="srv-status-badge rechazada">✕ RECHAZADA</span>
                             )}
                           </td>
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {(() => {
+                              const infoEnviado = enviadosWhatsAppMap[srv.id];
+                              const isEnviando = enviandoWhatsAppId === srv.id;
+
+                              if (infoEnviado) {
+                                return (
+                                  <Tooltip title={`Enviado el ${infoEnviado.fecha} vía ${infoEnviado.aliasLinea}`} arrow>
+                                    <span
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        backgroundColor: '#dcfce7',
+                                        color: '#15803d',
+                                        fontSize: '11px',
+                                        fontWeight: 700,
+                                        padding: '3px 8px',
+                                        borderRadius: '999px',
+                                        border: '1px solid #bbf7d0',
+                                        cursor: 'default'
+                                      }}
+                                    >
+                                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#16a34a' }} />
+                                      WhatsApp Enviado
+                                    </span>
+                                  </Tooltip>
+                                );
+                              }
+
+                              if (isEnviando) {
+                                return (
+                                  <Button
+                                    size="small"
+                                    disabled
+                                    startIcon={<CircularProgress size={12} color="inherit" />}
+                                    sx={{
+                                      fontSize: '11px',
+                                      textTransform: 'none',
+                                      fontWeight: 700,
+                                      color: '#047857',
+                                      backgroundColor: '#ecfdf5',
+                                      borderRadius: '6px',
+                                      padding: '2px 8px',
+                                      minWidth: 'auto'
+                                    }}
+                                  >
+                                    Enviando a Meta...
+                                  </Button>
+                                );
+                              }
+
+                              return (
+                                <Tooltip title="Enviar cotización a WhatsApp del cliente" arrow>
+                                  <Button
+                                    size="small"
+                                    onClick={() => handleEnviarWhatsAppSrv(srv, carpetaSeleccionada)}
+                                    startIcon={<WhatsAppListIcon />}
+                                    sx={{
+                                      fontSize: '11px',
+                                      textTransform: 'none',
+                                      fontWeight: 700,
+                                      color: '#ffffff',
+                                      backgroundColor: '#25D366',
+                                      borderRadius: '6px',
+                                      padding: '3px 8px',
+                                      minWidth: 'auto',
+                                      boxShadow: '0 1px 2px rgba(37,211,102,0.3)',
+                                      '&:hover': {
+                                        backgroundColor: '#1eb855'
+                                      }
+                                    }}
+                                  >
+                                    Enviar a WhatsApp
+                                  </Button>
+                                </Tooltip>
+                              );
+                            })()}
+                          </td>
                         </tr>
                       ))
                     )}
@@ -738,6 +900,23 @@ export default function ListaGeneralEjecutiva({ user, onLogout, activeTab = 'lis
         carpeta={carpetaSeleccionada}
         servicio={servicioPdfModal}
       />
+
+      {/* FEEDBACK TOAST DE WHATSAPP */}
+      <Snackbar
+        open={whatsappToast.open}
+        autoHideDuration={6000}
+        onClose={() => setWhatsappToast((prev) => ({ ...prev, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert
+          onClose={() => setWhatsappToast((prev) => ({ ...prev, open: false }))}
+          severity={whatsappToast.severity}
+          variant="filled"
+          sx={{ width: '100%', fontWeight: 600, borderRadius: '8px' }}
+        >
+          {whatsappToast.message}
+        </Alert>
+      </Snackbar>
     </div>
   );
 }

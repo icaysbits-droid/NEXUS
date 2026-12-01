@@ -8,6 +8,7 @@ import GenerarSsEjecutiva from './components/ejecutiva/GenerarSsEjecutiva.jsx';
 import SupervisionEjecutiva from './components/ejecutiva/SupervisionEjecutiva.jsx';
 import ModelosEjecutiva from './components/ejecutiva/ModelosEjecutiva.jsx';
 import CoreControlShell from './components/core-control/CoreControlShell.jsx';
+import JefaVentasShell from './components/jefa-ventas/JefaVentasShell.jsx';
 import { getActiveSession, clearAuthSession, parseJwt } from './services/auth.js';
 
 function App() {
@@ -50,6 +51,7 @@ function App() {
     rolUsuario === 'SUPER_ADMIN' ||
     session.user?.superUsuario === true ||
     decodedToken?.super_usuario === true;
+  const esJefaVentas = !esSuperAdmin && (rolUsuario === 'JEFA_VENTAS' || rolUsuario === 'ADMIN');
 
   return (
     <div className="app-root">
@@ -62,8 +64,14 @@ function App() {
           user={session.user}
           onLogout={handleLogout}
         />
+      ) : esJefaVentas ? (
+        // 3. Panel Exclusivo de la Jefa de Ventas (Dirección Comercial y Autorizaciones Firma 2)
+        <JefaVentasShell
+          user={session.user}
+          onLogout={handleLogout}
+        />
       ) : (
-        // 3. Entorno de Ejecutiva de Ventas (Comercial)
+        // 4. Entorno de Ejecutiva de Ventas (Comercial)
         <>
           {activeTab === 'lista-general' ? (
             <ListaGeneralEjecutiva

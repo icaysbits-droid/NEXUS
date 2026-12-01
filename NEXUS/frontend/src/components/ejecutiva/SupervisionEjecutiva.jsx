@@ -77,6 +77,7 @@ export default function SupervisionEjecutiva({
   onLogout,
   activeTab = 'supervision',
   setActiveTab,
+  embedded = false,
 }) {
   const [search, setSearch] = useState('');
   const [filtroEstatus, setFiltroEstatus] = useState('TODAS');
@@ -99,19 +100,8 @@ export default function SupervisionEjecutiva({
     });
   }, [search, filtroEstatus]);
 
-  return (
-    <div className="ejecutiva-layout">
-      {/* Barra de Navegación Lateral */}
-      <EjecutivaNav
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        user={user}
-        onLogout={onLogout}
-      />
-
-      {/* Contenido Principal */}
-      <main className="ejecutiva-main">
-        <div className="cotizaciones-container">
+  const contenido = (
+    <div className="cotizaciones-container">
           {/* Encabezado homologado */}
           <header className="cotizaciones-header">
             <div className="cotizaciones-titulo">
@@ -257,7 +247,21 @@ export default function SupervisionEjecutiva({
             </div>
           </div>
         </div>
-      </main>
+  );
+
+  if (embedded) {
+    return contenido;
+  }
+
+  return (
+    <div className="ejecutiva-layout">
+      <EjecutivaNav
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        user={user}
+        onLogout={onLogout}
+      />
+      <main className="ejecutiva-main">{contenido}</main>
     </div>
   );
 }

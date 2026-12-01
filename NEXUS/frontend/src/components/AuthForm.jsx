@@ -12,17 +12,25 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogActions from '@mui/material/DialogActions';
-import { API_BASE_URL } from '../services/api';
+import { API_AUTH_URL } from '../services/api';
 import { saveAuthSession } from '../services/auth';
+import nexusLogoFull from '../assets/iconos/nexus_logo_full.png';
 import '../css/AuthForm.css';
 
-// Icono personalizado para el Logo de dos esferas ICAYS NEXUS
+// Icono personalizado para el Logo de dos esferas ICAYS NEXUS (legado)
 function NexusLogo(props) {
   return (
-    <SvgIcon viewBox="0 0 54 28" {...props} sx={{ width: 52, height: 28, fontSize: 30 }}>
-      <circle cx="15" cy="14" r="13" fill="#003884" />
-      <circle cx="39" cy="14" r="13" fill="#0095ff" />
-    </SvgIcon>
+    <img
+      src={nexusLogoFull}
+      alt="ICAYS NEXUS"
+      style={{
+        width: '120px',
+        height: 'auto',
+        maxHeight: '95px',
+        objectFit: 'contain',
+        display: 'block'
+      }}
+    />
   );
 }
 
@@ -75,31 +83,6 @@ function EyeOffIcon(props) {
   );
 }
 
-// Icono de Candado (Conexión segura y cifrada)
-function LockIcon(props) {
-  return (
-    <SvgIcon {...props} sx={{ fontSize: 16, color: '#94a3b8' }}>
-      <rect
-        x="3"
-        y="11"
-        width="18"
-        height="11"
-        rx="2"
-        ry="2"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M7 11V7a5 5 0 0 1 10 0v4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-    </SvgIcon>
-  );
-}
-
 export default function AuthForm({ onLoginSuccess, setFeedback }) {
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
@@ -135,7 +118,7 @@ export default function AuthForm({ onLoginSuccess, setFeedback }) {
 
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/login`, {
+      const res = await fetch(`${API_AUTH_URL}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -225,9 +208,8 @@ export default function AuthForm({ onLoginSuccess, setFeedback }) {
             <NexusLogo />
           </div>
 
-          {/* Encabezado con textos estilizados por CSS */}
-          <h1 className="nexus-title">ICAYS NEXUS</h1>
-          <p className="nexus-subtitle">Portal NEXUS</p>
+          {/* Encabezado con texto descriptivo */}
+          <p className="nexus-subtitle">Panel Administrativo</p>
 
           {/* Banner de error si existe */}
           {errorMsg && (
@@ -321,18 +303,8 @@ export default function AuthForm({ onLoginSuccess, setFeedback }) {
 
           {/* Mensaje de soporte para colaboradores */}
           <p className="nexus-new-client-note">
-            ¿Problemas con tu acceso? Contacta al administrador del sistema.
+            ¿Problemas con tu acceso? Contacta a soporte técnico.
           </p>
-
-          {/* Pie de seguridad con icono de candado */}
-          <div className="nexus-security-badge">
-            <LockIcon />
-            <span className="nexus-security-text">
-              {typeof window !== 'undefined' && window.location.protocol === 'https:'
-                ? 'Conexión segura y cifrada (TLS)'
-                : 'Entorno de desarrollo local'}
-            </span>
-          </div>
         </CardContent>
       </Card>
 

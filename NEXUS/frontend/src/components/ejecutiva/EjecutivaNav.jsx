@@ -8,6 +8,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogActions from '@mui/material/DialogActions';
+import nexusIcon from '../../assets/iconos/nexus_icon.png';
 import '../../css/EjecutivaDashboard.css';
 
 // Icono Dashboard (Cuadrícula)
@@ -142,10 +143,17 @@ export default function EjecutivaNav({ activeTab = 'clientes', setActiveTab, use
           {/* Logo y Encabezado */}
           <div className="sidebar-brand">
             <div className="sidebar-brand-left">
-              <svg width="30" height="16" viewBox="0 0 54 28" fill="none" style={{ flexShrink: 0 }}>
-                <circle cx="14" cy="14" r="14" fill="#ffffff" />
-                <circle cx="40" cy="14" r="14" fill="#38bdf8" />
-              </svg>
+              <img
+                src={nexusIcon}
+                alt="NEXUS"
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  objectFit: 'contain',
+                  flexShrink: 0,
+                  display: 'block'
+                }}
+              />
               {!collapsed && (
                 <div className="brand-text-box">
                   <span className="brand-title">ICAYS NEXUS</span>
