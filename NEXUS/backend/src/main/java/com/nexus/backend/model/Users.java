@@ -84,9 +84,8 @@ public class Users {
     private Boolean superUsuario = false; // Exclusivo de TI: permite bypass total ante bloqueos o licencias
 
     // --- FIRMA AUTÓGRAFA DIGITAL (COTIZACIONES Y VALIDACIÓN VEF-20) ---
-    @JsonIgnore
-    @Column(name = "firma_autografa_url", length = 500)
-    private String firmaAutografaUrl; // Ruta del PNG de la firma autógrafa con fondo transparente
+    @Column(name = "firma_autografa_url", columnDefinition = "TEXT")
+    private String firmaAutografaUrl; // Imagen PNG Base64 o URL de la firma autógrafa con fondo transparente
 
     @JsonIgnore
     @Column(name = "firma_hash_seguridad", length = 255)

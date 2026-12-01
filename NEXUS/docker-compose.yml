@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   database:
     image: postgres:16-alpine
@@ -9,6 +7,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-nexus_db}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: America/Mexico_City
+
     ports:
       # Puerto 5433 en host (evita bloqueo de Hyper-V/WinNAT en 5432); interno sigue siendo 5432
       - "127.0.0.1:5433:5432"
@@ -37,6 +37,11 @@ services:
       - NEXUS_INIT_ADMIN_EMAIL=${NEXUS_INIT_ADMIN_EMAIL:-}
       - NEXUS_INIT_ADMIN_PASSWORD=${NEXUS_INIT_ADMIN_PASSWORD:-}
       - NEXUS_DEV_EJECUTIVA_PASSWORD=${NEXUS_DEV_EJECUTIVA_PASSWORD:-}
+      - WHATSAPP_API_VERSION=${WHATSAPP_API_VERSION:-v21.0}
+      - WHATSAPP_PHONE_NUMBER_ID=${WHATSAPP_PHONE_NUMBER_ID}
+      - WHATSAPP_TOKEN=${WHATSAPP_TOKEN}
+      - WHATSAPP_DEFAULT_TEMPLATE=${WHATSAPP_DEFAULT_TEMPLATE:-notificacion_cotizacion}
+      - TZ=America/Mexico_City
     depends_on:
       - database
     networks:

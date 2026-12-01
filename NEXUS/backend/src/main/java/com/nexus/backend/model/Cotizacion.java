@@ -108,6 +108,21 @@ public class Cotizacion {
     @Column(name = "fecha_vigencia", nullable = false)
     private LocalDate fechaVigencia;
 
+    // --- INTEGRACIÓN WHATSAPP CLOUD API ---
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "canal_whatsapp_id")
+    private WhatsAppCanal canalWhatsApp;
+
+    @Builder.Default
+    @Column(name = "whatsapp_enviado")
+    private Boolean whatsappEnviado = false;
+
+    @Column(name = "whatsapp_mensaje_id", length = 100)
+    private String whatsappMensajeId; // wamid devuelto por Meta
+
+    @Column(name = "whatsapp_fecha_envio")
+    private LocalDateTime whatsappFechaEnvio;
+
     // --- NOTAS CONDICIONANTES ASOCIADAS ---
     @Builder.Default
     @OneToMany(mappedBy = "cotizacion", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)

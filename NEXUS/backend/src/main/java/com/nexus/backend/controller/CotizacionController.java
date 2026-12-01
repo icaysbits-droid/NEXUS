@@ -31,6 +31,8 @@ import java.util.UUID;
 public class CotizacionController {
 
     private final CotizacionService cotizacionService;
+    private final com.nexus.backend.service.WhatsAppService whatsAppService;
+    private final com.nexus.backend.service.AuditService auditService;
 
     // 1. Listar cotizaciones (filtradas automáticamente según rol del usuario)
     // GET /api/cotizaciones
@@ -182,6 +184,46 @@ public class CotizacionController {
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", "Error interno al eliminar la cotización."));
+        }
+    }
+
+    // 9. Despacho de cotización por WhatsApp (Meta Cloud API)
+    // POST /api/cotizaciones/{id}/enviar-whatsapp
+    @PostMapping("/{id}/enviar-whatsapp")
+    public ResponseEntity<?> enviarPorWhatsApp(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest httpReq
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            Map<String, Object> resultado = whatsAppService.enviarCotizacionPorWhatsApp(id);
+
+            auditService.registrarEvento(
+                    currentUser,
+                    "ENVIAR_COTIZACION_WHATSAPP",
+                    "COTIZACIONES",
+                    String.format("Cotización ID '%s' despachada por WhatsApp exitosamente.", id),
+                    "INFO",
+                    httpReq
+            );
+
+            return ResponseEntity.ok(resultado);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
+        } catch (Exception e) {
+            auditService.registrarEvento(
+                    currentUser,
+                    "ENVIAR_COTIZACION_WHATSAPP_FALLO",
+                    "COTIZACIONES",
+                    String.format("Fallo al enviar cotización ID '%s' por WhatsApp: %s", id, e.getMessage()),
+                    "ERROR",
+                    httpReq
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("success", false, "error", e.getMessage()));
         }
     }
 }

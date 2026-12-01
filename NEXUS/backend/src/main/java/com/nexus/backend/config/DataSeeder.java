@@ -64,6 +64,15 @@ public class DataSeeder implements CommandLineRunner {
                 .build())
         );
 
+        Rol rolJefaVentas = rolRepository.findByNombre("JEFA_VENTAS").orElseGet(() ->
+            rolRepository.save(Rol.builder()
+                .nombre("JEFA_VENTAS")
+                .descripcion("Jefa de Ventas")
+                .nivelJerarquia(2)
+                .area(areaVentas)
+                .build())
+        );
+
         rolRepository.findByNombre("EJECUTIVA").orElseGet(() ->
             rolRepository.save(Rol.builder()
                 .nombre("EJECUTIVA")
@@ -115,6 +124,25 @@ public class DataSeeder implements CommandLineRunner {
 
                 userRepository.save(ejecutivaUser);
                 log.info(">>> [DEV SEEDER] Cuenta de desarrollo creada: {}", emailEjecutiva);
+            }
+            String devJefaVentasPass = environment.getProperty("NEXUS_DEV_JEFA_PASSWORD", "jefa1234");
+            String emailJefa = "jefa@nexus.com";
+            if (devJefaVentasPass != null && !devJefaVentasPass.isBlank() && !userRepository.existsByEmail(emailJefa)) {
+                Users jefaUser = Users.builder()
+                    .email(emailJefa)
+                    .password(passwordEncoder.encode(devJefaVentasPass))
+                    .nombre("Betsabe")
+                    .apellido("Lopez")
+                    .tituloCargo("Jefa de Ventas")
+                    .telefonoContacto("6748993022")
+                    .rol(rolJefaVentas)
+                    .area(areaVentas)
+                    .activo(true)
+                    .superUsuario(false)
+                    .build();
+
+                userRepository.save(jefaUser);
+                log.info(">>> [DEV SEEDER] Cuenta de desarrollo creada: {}", emailJefa);
             }
         }
 
