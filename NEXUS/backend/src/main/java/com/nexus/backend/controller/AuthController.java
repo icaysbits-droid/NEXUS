@@ -1,5 +1,6 @@
 package com.nexus.backend.controller;
 
+import com.nexus.backend.dto.ActualizarFirmaRequest;
 import com.nexus.backend.dto.LoginRequest;
 import com.nexus.backend.dto.RegisterUserRequest;
 import com.nexus.backend.model.Users;
@@ -145,5 +146,71 @@ public class AuthController {
     @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN', 'ADMIN')")
     public ResponseEntity<List<Users>> getAllUsers() {
         return ResponseEntity.ok(userService.getAllUsers());
+    }
+
+    // 4. Alta de Ejecutiva de Ventas: POST /api/auth/ejecutivas (Jefa de Ventas / Admin / Super Admin)
+    // El rol EJECUTIVA se asigna en el servidor: este endpoint no permite crear otros perfiles.
+    @PostMapping("/ejecutivas")
+    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_ADMIN', 'ADMIN', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> registrarEjecutiva(
+            @Valid @RequestBody RegisterUserRequest registerRequest,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest request
+    ) {
+        try {
+            Users nuevaEjecutiva = userService.registrarEjecutiva(registerRequest);
+            auditService.registrarEvento(
+                currentUser,
+                "REGISTRAR_EJECUTIVA",
+                "USUARIOS",
+                "Alta de Ejecutiva de Ventas: " + nuevaEjecutiva.getNombre() + " " + nuevaEjecutiva.getApellido()
+                        + " (" + nuevaEjecutiva.getEmail() + ")",
+                "SUCCESS",
+                request
+            );
+            return ResponseEntity.status(HttpStatus.CREATED).body(nuevaEjecutiva);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // 5. Guardar o reemplazar firma autógrafa de un usuario: PUT /api/auth/usuarios/{id}/firma
+    // Respuesta sin imagen (ADR-001 / R1, R2, R3).
+    @PutMapping("/usuarios/{id}/firma")
+    public ResponseEntity<?> actualizarFirmaUsuario(
+            @PathVariable Long id,
+            @Valid @RequestBody ActualizarFirmaRequest req,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest request
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            Users actualizado = userService.actualizarFirma(id, req.getFirmaAutografaUrl(), currentUser);
+            auditService.registrarEvento(
+                currentUser,
+                "ACTUALIZAR_FIRMA",
+                "USUARIOS",
+                String.format(
+                    "Actualización de firma autógrafa para usuario ID %d (%s %s - %s) realizada por %s.",
+                    actualizado.getId(),
+                    actualizado.getNombre(),
+                    actualizado.getApellido(),
+                    actualizado.getEmail(),
+                    currentUser.getEmail()
+                ),
+                "INFO",
+                request
+            );
+            return ResponseEntity.ok(Map.of(
+                "id", actualizado.getId(),
+                "tieneFirmaRegistrada", actualizado.isTieneFirmaRegistrada()
+            ));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 }

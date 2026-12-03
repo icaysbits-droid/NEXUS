@@ -41,7 +41,8 @@ public class RegisterUserRequest {
     @Size(max = 20, message = "El teléfono no puede superar 20 caracteres.")
     private String telefonoContacto;
 
-    private String firmaAutografaUrl; // Imagen Base64 o URL de la firma autógrafa
+    @Size(max = 200000, message = "La firma autógrafa excede el tamaño máximo permitido (200000 caracteres).")
+    private String firmaAutografaUrl; // Data URL PNG/JPEG Base64 de la firma autógrafa
 
     private Integer rolId;
     private Integer areaId;

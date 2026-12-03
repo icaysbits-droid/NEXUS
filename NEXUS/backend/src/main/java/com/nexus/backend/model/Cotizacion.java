@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
+import jakarta.persistence.PostLoad;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -40,7 +41,9 @@ import java.util.UUID;
     @Index(name = "idx_cotizaciones_folio", columnList = "folio"),
     @Index(name = "idx_cotizaciones_estatus", columnList = "estatus"),
     @Index(name = "idx_cotizaciones_cliente", columnList = "cliente_id"),
-    @Index(name = "idx_cotizaciones_ejecutiva", columnList = "ejecutiva_id")
+    @Index(name = "idx_cotizaciones_ejecutiva", columnList = "ejecutiva_id"),
+    @Index(name = "idx_cotizaciones_estatus_sup", columnList = "estatus_supervision"),
+    @Index(name = "idx_cotizaciones_revisor_asig", columnList = "revisor_asignado_id")
 })
 @Data
 @NoArgsConstructor
@@ -68,6 +71,9 @@ public class Cotizacion {
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "autorizada_por_id")
     private Users autorizadaPor; // FIRMA 2: Jefa de Ventas / Admin que autoriza
+
+    @Column(name = "fecha_autorizacion")
+    private LocalDateTime fechaAutorizacion; // Fecha/hora de Firma 2 (aprobación o rechazo)
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "modelo_id")
@@ -123,6 +129,25 @@ public class Cotizacion {
     @Column(name = "whatsapp_fecha_envio")
     private LocalDateTime whatsappFechaEnvio;
 
+    // --- SUPERVISIÓN Y REVISIÓN CRUZADA ---
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "revisor_asignado_id")
+    private Users revisorAsignado; // Override puntual de supervisora asignada por Jefa de Ventas
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "supervisada_por_id")
+    private Users supervisadaPor; // Usuario que ejecutó el dictamen de supervisión
+
+    @Builder.Default
+    @Column(name = "estatus_supervision", length = 30)
+    private String estatusSupervision = "PENDIENTE_REVISION"; // PENDIENTE_REVISION, EN_REVISION, APROBADA, CON_OBSERVACIONES
+
+    @Column(name = "observaciones_supervision", columnDefinition = "TEXT")
+    private String observacionesSupervision;
+
+    @Column(name = "fecha_supervision")
+    private LocalDateTime fechaSupervision;
+
     // --- NOTAS CONDICIONANTES ASOCIADAS ---
     @Builder.Default
     @OneToMany(mappedBy = "cotizacion", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
@@ -145,7 +170,7 @@ public class Cotizacion {
             this.fechaEmision = LocalDate.now();
         }
         if (this.fechaVigencia == null) {
-            this.fechaVigencia = this.fechaEmision.plusDays(30);
+            this.fechaVigencia = this.fechaEmision.plusDays(1);
         }
         if (this.puntosMuestreo == null || this.puntosMuestreo < 1) {
             this.puntosMuestreo = 1;
@@ -170,6 +195,7 @@ public class Cotizacion {
         if (this.folio != null) {
             this.folio = this.folio.trim().toUpperCase();
         }
+        normalizarYValidarSupervision();
     }
 
     @PreUpdate
@@ -180,6 +206,28 @@ public class Cotizacion {
         }
         if (this.folio != null) {
             this.folio = this.folio.trim().toUpperCase();
+        }
+        normalizarYValidarSupervision();
+    }
+
+    @PostLoad
+    public void postLoad() {
+        if (this.estatusSupervision == null || this.estatusSupervision.isBlank()) {
+            this.estatusSupervision = "PENDIENTE_REVISION";
+        }
+    }
+
+    private void normalizarYValidarSupervision() {
+        if (this.estatusSupervision == null || this.estatusSupervision.isBlank()) {
+            this.estatusSupervision = "PENDIENTE_REVISION";
+        } else {
+            this.estatusSupervision = this.estatusSupervision.trim().toUpperCase();
+        }
+        if (this.revisorAsignado != null
+                && this.ejecutiva != null
+                && this.revisorAsignado.getId() != null
+                && this.revisorAsignado.getId().equals(this.ejecutiva.getId())) {
+            throw new IllegalArgumentException("Candado de seguridad: Una ejecutiva no puede ser asignada como supervisora de su propia cotización.");
         }
     }
 }

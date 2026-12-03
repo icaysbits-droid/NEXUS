@@ -1,25 +1,36 @@
 package com.nexus.backend.controller;
 
+import com.nexus.backend.dto.AsignarSupervisorRequest;
 import com.nexus.backend.dto.CotizacionRequest;
+import com.nexus.backend.dto.DictamenSupervisionRequest;
+import com.nexus.backend.dto.SupervisionAsignacionRequest;
 import com.nexus.backend.model.Cotizacion;
+import com.nexus.backend.model.SupervisionAsignacion;
 import com.nexus.backend.model.Users;
+import com.nexus.backend.service.AuditService;
 import com.nexus.backend.service.CotizacionService;
+import com.nexus.backend.service.SupervisionService;
+import com.nexus.backend.service.WhatsAppService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Controlador REST para el Módulo de Cotizaciones Comerciales.
- * Protegido con JWT, aislamiento de cartera y registro de auditoría.
+ * Controlador REST para el Módulo de Cotizaciones Comerciales y Supervisión Cruzada.
+ * Protegido con JWT, aislamiento de cartera, candado anti-autosupervisión y registro de auditoría.
  */
 @RestController
 @RequestMapping("/api/cotizaciones")
@@ -31,8 +42,9 @@ import java.util.UUID;
 public class CotizacionController {
 
     private final CotizacionService cotizacionService;
-    private final com.nexus.backend.service.WhatsAppService whatsAppService;
-    private final com.nexus.backend.service.AuditService auditService;
+    private final SupervisionService supervisionService;
+    private final WhatsAppService whatsAppService;
+    private final AuditService auditService;
 
     // 1. Listar cotizaciones (filtradas automáticamente según rol del usuario)
     // GET /api/cotizaciones
@@ -68,6 +80,180 @@ public class CotizacionController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
         }
         return ResponseEntity.ok(Map.of("siguienteFolio", cotizacionService.generarSiguienteFolio()));
+    }
+
+    // =========================================================================
+    // MÓDULO DE SUPERVISIÓN / REVISIÓN CRUZADA (Antes de /{id} para evitar colisión)
+    // =========================================================================
+
+    // S1. Listar cotizaciones en Supervisión según rol y matriz de asignaciones
+    // GET /api/cotizaciones/supervision?criterio=&estatusSupervision=&excluirBorradores=false
+    @GetMapping("/supervision")
+    public ResponseEntity<?> listarSupervision(
+            @AuthenticationPrincipal Users currentUser,
+            @RequestParam(value = "criterio", required = false) String criterio,
+            @RequestParam(value = "estatusSupervision", required = false) String estatusSupervision,
+            @RequestParam(value = "excluirBorradores", defaultValue = "false") boolean excluirBorradores
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            List<Cotizacion> resultados = supervisionService.listarSupervision(
+                    criterio, estatusSupervision, excluirBorradores, currentUser
+            );
+            return ResponseEntity.ok(resultados);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // S2. Listar todas las asignaciones activas de la matriz de supervisión (Solo Jefa de Ventas / Admin / Super Admin)
+    // GET /api/cotizaciones/supervision/asignaciones
+    @GetMapping("/supervision/asignaciones")
+    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_ADMIN', 'ADMIN', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> listarAsignacionesSupervision(@AuthenticationPrincipal Users currentUser) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            List<SupervisionAsignacion> asignaciones = supervisionService.listarAsignacionesActivas(currentUser);
+            return ResponseEntity.ok(asignaciones);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // S3. Consultar las asignaciones propias donde la ejecutiva actual funge como revisora
+    // GET /api/cotizaciones/supervision/mis-asignaciones
+    @GetMapping("/supervision/mis-asignaciones")
+    public ResponseEntity<?> listarMisAsignacionesSupervision(@AuthenticationPrincipal Users currentUser) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        return ResponseEntity.ok(supervisionService.listarMisAsignaciones(currentUser));
+    }
+
+    // S4. Catálogo de ejecutivas activas para armar la matriz en el panel de Jefa de Ventas
+    // GET /api/cotizaciones/supervision/ejecutivas
+    @GetMapping("/supervision/ejecutivas")
+    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_ADMIN', 'ADMIN', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> listarEjecutivasSupervision(@AuthenticationPrincipal Users currentUser) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            return ResponseEntity.ok(supervisionService.listarEjecutivasComerciales(currentUser));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // S5. Crear o actualizar asignaciones de supervisión (1 revisora -> 1..N ejecutivas revisadas)
+    // POST /api/cotizaciones/supervision/asignaciones
+    @PostMapping("/supervision/asignaciones")
+    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_ADMIN', 'ADMIN', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> guardarAsignacionesSupervision(
+            @Valid @RequestBody SupervisionAsignacionRequest req,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest httpReq
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            List<SupervisionAsignacion> vigentes = supervisionService.guardarAsignaciones(req, currentUser, httpReq);
+            return ResponseEntity.status(HttpStatus.CREATED).body(vigentes);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // S6. Desactivar o eliminar una regla de asignación de supervisión
+    // DELETE /api/cotizaciones/supervision/asignaciones/{asignacionId}
+    @DeleteMapping("/supervision/asignaciones/{asignacionId}")
+    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_ADMIN', 'ADMIN', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> eliminarAsignacionSupervision(
+            @PathVariable UUID asignacionId,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest httpReq
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            supervisionService.desactivarAsignacion(asignacionId, currentUser, httpReq);
+            return ResponseEntity.ok(Map.of(
+                    "mensaje", "Asignación de supervisión desactivada correctamente",
+                    "id", asignacionId
+            ));
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // =========================================================================
+    // REPORTES DE TRAZABILIDAD / KPIs (Antes de /{id} para evitar colisión)
+    // =========================================================================
+
+    // R1. Reporte oficial de trazabilidad con las 3 firmas deduplicadas (Solo Jefa de Ventas / Admin / Super Admin)
+    // GET /api/cotizaciones/reportes/trazabilidad?desde=YYYY-MM-DD&hasta=YYYY-MM-DD&ejecutivaId=&estatus=
+    @GetMapping("/reportes/trazabilidad")
+    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_ADMIN', 'ADMIN', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> obtenerReporteTrazabilidad(
+            @AuthenticationPrincipal Users currentUser,
+            @RequestParam(value = "desde", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(value = "hasta", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(value = "ejecutivaId", required = false) Long ejecutivaId,
+            @RequestParam(value = "estatus", required = false) String estatus,
+            HttpServletRequest httpReq
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            Map<String, Object> reporte = cotizacionService.generarReporteTrazabilidad(
+                    desde, hasta, ejecutivaId, estatus, currentUser, httpReq
+            );
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(reporte);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // =========================================================================
+    // OPERACIONES POR COTIZACIÓN INDIVIDUAL (/{id})
+    // =========================================================================
+
+    // 4B. Obtener firmas autógrafas para generación de PDF oficial VEF-04 (ADR-001 / T4)
+    // GET /api/cotizaciones/{id}/firmas
+    @GetMapping("/{id}/firmas")
+    public ResponseEntity<?> obtenerFirmasPdf(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest httpReq
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            Map<String, Object> firmas = cotizacionService.obtenerFirmasParaPdf(id, currentUser, httpReq);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(firmas);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+        }
     }
 
     // 4. Obtener detalle de una cotización por UUID
@@ -160,6 +346,51 @@ public class CotizacionController {
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", "Error interno al procesar la autorización."));
+        }
+    }
+
+    // S7. Reasignar o limpiar revisora puntual en una cotización (Solo Jefa de Ventas / Admin / Super Admin)
+    // PATCH /api/cotizaciones/{id}/asignar-supervisor
+    @PatchMapping("/{id}/asignar-supervisor")
+    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_ADMIN', 'ADMIN', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> asignarSupervisorPuntual(
+            @PathVariable UUID id,
+            @RequestBody(required = false) AsignarSupervisorRequest req,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest httpReq
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            Cotizacion actualizada = supervisionService.asignarSupervisorPuntual(id, req, currentUser, httpReq);
+            return ResponseEntity.ok(actualizada);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    // S8. Dictaminar Supervisión (Ejecutiva revisora asignada o Jefa de Ventas / Admin / Super Admin)
+    // PATCH /api/cotizaciones/{id}/supervisar
+    @PatchMapping("/{id}/supervisar")
+    public ResponseEntity<?> supervisarCotizacion(
+            @PathVariable UUID id,
+            @Valid @RequestBody DictamenSupervisionRequest req,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest httpReq
+    ) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        try {
+            Cotizacion dictaminada = supervisionService.dictaminarSupervision(id, req, currentUser, httpReq);
+            return ResponseEntity.ok(dictaminada);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
 

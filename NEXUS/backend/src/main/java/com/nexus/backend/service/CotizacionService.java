@@ -9,6 +9,7 @@ import com.nexus.backend.model.Users;
 import com.nexus.backend.repository.ClientRepository;
 import com.nexus.backend.repository.CotizacionRepository;
 import com.nexus.backend.repository.ModeloCotizacionRepository;
+import com.nexus.backend.repository.SupervisionAsignacionRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,9 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -51,6 +55,7 @@ public class CotizacionService {
     private final ClientRepository clientRepository;
     private final ClientService clientService;
     private final ModeloCotizacionRepository modeloRepository;
+    private final SupervisionAsignacionRepository supervisionAsignacionRepository;
     private final AuditService auditService;
 
     /**
@@ -101,7 +106,17 @@ public class CotizacionService {
 
         Cotizacion cot = opt.get();
         if (!tieneAccesoGlobal(usuarioActual)) {
-            if (cot.getEjecutiva() == null || !cot.getEjecutiva().getId().equals(usuarioActual.getId())) {
+            boolean esAutora = cot.getEjecutiva() != null && cot.getEjecutiva().getId().equals(usuarioActual.getId());
+            boolean esRevisoraPuntual = cot.getRevisorAsignado() != null
+                    && cot.getRevisorAsignado().getId().equals(usuarioActual.getId());
+            boolean esRevisoraMatriz = cot.getRevisorAsignado() == null
+                    && cot.getEjecutiva() != null
+                    && supervisionAsignacionRepository.existsByRevisoraIdAndEjecutivaRevisadaIdAndActivaTrue(
+                            usuarioActual.getId(),
+                            cot.getEjecutiva().getId()
+                    );
+
+            if (!esAutora && !esRevisoraPuntual && !esRevisoraMatriz) {
                 throw new AccessDeniedException("No tienes autorización para consultar esta cotización.");
             }
         }
@@ -161,7 +176,7 @@ public class CotizacionService {
         BigDecimal montoTotal = subtotalNeto.add(iva).setScale(2, RoundingMode.HALF_UP);
 
         LocalDate fechaEmision = LocalDate.now();
-        int vigenciaDias = (req.getVigenciaDias() != null && req.getVigenciaDias() > 0) ? req.getVigenciaDias() : 30;
+        int vigenciaDias = (req.getVigenciaDias() != null && req.getVigenciaDias() > 0) ? req.getVigenciaDias() : 1;
         LocalDate fechaVigencia = req.getFechaVigencia() != null ? req.getFechaVigencia() : fechaEmision.plusDays(vigenciaDias);
 
         // Prevenir bypass de Firma 2: solo BORRADOR o PENDIENTE al crear
@@ -363,6 +378,7 @@ public class CotizacionService {
 
         cotizacion.setAutorizadaPor(usuarioActual);
         cotizacion.setEstatus(aprobar ? "APROBADA" : "RECHAZADA");
+        cotizacion.setFechaAutorizacion(LocalDateTime.now());
 
         Cotizacion guardada = cotizacionRepository.save(cotizacion);
 
@@ -407,6 +423,204 @@ public class CotizacionService {
                 "WARN",
                 httpReq
         );
+    }
+
+    /**
+     * Obtiene las firmas autógrafas para la generación del PDF oficial VEF-04 (ADR-001 / T4).
+     *
+     * Reglas:
+     * - Permisos: ejecutiva autora o Jefa de Ventas / Admin / Super Admin. Cualquier otro → 403.
+     * - Devuelve exactamente 2 bloques: elaboro y revisoAutorizo (null si no está APROBADA).
+     * - La supervisión cruzada NO lleva imagen en el PDF.
+     */
+    public Map<String, Object> obtenerFirmasParaPdf(UUID id, Users usuarioActual, HttpServletRequest httpReq) {
+        Cotizacion cotizacion = cotizacionRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("La cotización solicitada no existe."));
+
+        boolean esAutora = cotizacion.getEjecutiva() != null
+                && cotizacion.getEjecutiva().getId() != null
+                && cotizacion.getEjecutiva().getId().equals(usuarioActual.getId());
+
+        if (!tieneAccesoGlobal(usuarioActual) && !esAutora) {
+            throw new AccessDeniedException("No tienes autorización para consultar las firmas de esta cotización.");
+        }
+
+        Map<String, Object> elaboro = null;
+        if (cotizacion.getEjecutiva() != null) {
+            Users ej = cotizacion.getEjecutiva();
+            elaboro = new LinkedHashMap<>();
+            elaboro.put("usuarioId", ej.getId());
+            elaboro.put("nombreCompleto", construirNombreCompleto(ej));
+            elaboro.put("tituloCargo", ej.getTituloCargo());
+            elaboro.put("firma", obtenerFirmaSiExiste(ej));
+        }
+
+        Map<String, Object> revisoAutorizo = null;
+        if ("APROBADA".equalsIgnoreCase(cotizacion.getEstatus()) && cotizacion.getAutorizadaPor() != null) {
+            Users aut = cotizacion.getAutorizadaPor();
+            revisoAutorizo = new LinkedHashMap<>();
+            revisoAutorizo.put("usuarioId", aut.getId());
+            revisoAutorizo.put("nombreCompleto", construirNombreCompleto(aut));
+            revisoAutorizo.put("tituloCargo", aut.getTituloCargo());
+            revisoAutorizo.put("fecha", cotizacion.getFechaAutorizacion());
+            revisoAutorizo.put("firma", obtenerFirmaSiExiste(aut));
+        }
+
+        auditService.registrarEvento(
+                usuarioActual,
+                "CONSULTA_FIRMAS_PDF",
+                "COTIZACIONES",
+                "Consulta de firmas para PDF de cotización " + cotizacion.getFolio() + " por " + usuarioActual.getEmail(),
+                "INFO",
+                httpReq
+        );
+
+        Map<String, Object> respuesta = new LinkedHashMap<>();
+        respuesta.put("elaboro", elaboro);
+        respuesta.put("revisoAutorizo", revisoAutorizo);
+        return respuesta;
+    }
+
+    /**
+     * Genera el reporte oficial de trazabilidad / KPIs con las 3 firmas deduplicadas (ADR-001 / T6).
+     * Restringido exclusivamente a Jefa de Ventas / Admin / Super Admin.
+     */
+    public Map<String, Object> generarReporteTrazabilidad(
+            LocalDate desde,
+            LocalDate hasta,
+            Long ejecutivaId,
+            String estatus,
+            Users usuarioActual,
+            HttpServletRequest httpReq
+    ) {
+        if (!tieneAccesoGlobal(usuarioActual)) {
+            throw new AccessDeniedException("Solo la Jefa de Ventas o Administración pueden exportar el reporte de trazabilidad.");
+        }
+
+        if (desde != null && hasta != null && desde.isAfter(hasta)) {
+            throw new IllegalArgumentException("La fecha 'desde' no puede ser posterior a la fecha 'hasta'.");
+        }
+
+        LocalDate desdeEfectivo = (desde != null) ? desde : LocalDate.of(1900, 1, 1);
+        LocalDate hastaEfectivo = (hasta != null) ? hasta : LocalDate.of(2999, 12, 31);
+        String estatusFiltro = (estatus != null && !estatus.trim().isEmpty()
+                && !"TODOS".equalsIgnoreCase(estatus.trim())
+                && !"TODAS".equalsIgnoreCase(estatus.trim()))
+                ? estatus.trim().toUpperCase()
+                : null;
+
+        List<Cotizacion> cotizaciones = cotizacionRepository.buscarParaReporteTrazabilidad(
+                desdeEfectivo,
+                hastaEfectivo,
+                ejecutivaId,
+                estatusFiltro
+        );
+
+        List<Map<String, Object>> filas = new ArrayList<>();
+        Map<String, String> firmas = new LinkedHashMap<>();
+
+        for (Cotizacion cot : cotizaciones) {
+            Map<String, Object> fila = new LinkedHashMap<>();
+            fila.put("cotizacionId", cot.getId());
+            fila.put("folio", cot.getFolio());
+            fila.put("cliente", cot.getCliente() != null ? cot.getCliente().getRazonSocial() : null);
+            fila.put("montoTotal", cot.getMontoTotal());
+            fila.put("estatus", cot.getEstatus());
+            fila.put("estatusSupervision", cot.getEstatusSupervision());
+
+            if (cot.getEjecutiva() != null) {
+                Users ej = cot.getEjecutiva();
+                Map<String, Object> elaboro = new LinkedHashMap<>();
+                elaboro.put("usuarioId", ej.getId());
+                elaboro.put("nombreCompleto", construirNombreCompleto(ej));
+                elaboro.put("fecha", cot.getFechaEmision());
+                fila.put("elaboro", elaboro);
+                registrarFirmaDeduplicada(firmas, ej);
+            } else {
+                fila.put("elaboro", null);
+            }
+
+            if (cot.getSupervisadaPor() != null) {
+                Users sup = cot.getSupervisadaPor();
+                Map<String, Object> superviso = new LinkedHashMap<>();
+                superviso.put("usuarioId", sup.getId());
+                superviso.put("nombreCompleto", construirNombreCompleto(sup));
+                superviso.put("fecha", cot.getFechaSupervision());
+                superviso.put("dictamen", cot.getEstatusSupervision());
+                fila.put("superviso", superviso);
+                registrarFirmaDeduplicada(firmas, sup);
+            } else {
+                fila.put("superviso", null);
+            }
+
+            if (cot.getAutorizadaPor() != null) {
+                Users aut = cot.getAutorizadaPor();
+                Map<String, Object> autorizo = new LinkedHashMap<>();
+                autorizo.put("usuarioId", aut.getId());
+                autorizo.put("nombreCompleto", construirNombreCompleto(aut));
+                autorizo.put("fecha", cot.getFechaAutorizacion());
+                autorizo.put("resultado", cot.getEstatus());
+                fila.put("autorizo", autorizo);
+                registrarFirmaDeduplicada(firmas, aut);
+            } else {
+                fila.put("autorizo", null);
+            }
+
+            filas.add(fila);
+        }
+
+        auditService.registrarEvento(
+                usuarioActual,
+                "EXPORTAR_REPORTE_TRAZABILIDAD",
+                "COTIZACIONES",
+                String.format(
+                        "Exportación de reporte de trazabilidad [desde=%s, hasta=%s, ejecutivaId=%s, estatus=%s, filas=%d]",
+                        desde != null ? desde : "INICIO",
+                        hasta != null ? hasta : "HOY",
+                        ejecutivaId != null ? ejecutivaId : "TODAS",
+                        estatusFiltro != null ? estatusFiltro : "TODOS",
+                        filas.size()
+                ),
+                "INFO",
+                httpReq
+        );
+
+        Map<String, Object> reporte = new LinkedHashMap<>();
+        reporte.put("generadoEn", LocalDateTime.now());
+        reporte.put("generadoPor", construirNombreCompleto(usuarioActual));
+        reporte.put("filas", filas);
+        reporte.put("firmas", firmas);
+        return reporte;
+    }
+
+    private void registrarFirmaDeduplicada(Map<String, String> firmas, Users user) {
+        if (user == null || user.getId() == null) {
+            return;
+        }
+        String key = String.valueOf(user.getId());
+        if (!firmas.containsKey(key)) {
+            String firma = obtenerFirmaSiExiste(user);
+            if (firma != null) {
+                firmas.put(key, firma);
+            }
+        }
+    }
+
+    private String obtenerFirmaSiExiste(Users user) {
+        if (user == null || user.getFirmaAutografaUrl() == null || user.getFirmaAutografaUrl().isBlank()) {
+            return null;
+        }
+        return user.getFirmaAutografaUrl();
+    }
+
+    private String construirNombreCompleto(Users user) {
+        if (user == null) {
+            return "";
+        }
+        String nombre = user.getNombre() != null ? user.getNombre().trim() : "";
+        String apellido = user.getApellido() != null ? user.getApellido().trim() : "";
+        String full = (nombre + " " + apellido).trim();
+        return !full.isEmpty() ? full : (user.getEmail() != null ? user.getEmail() : "");
     }
 
     private ModeloCotizacion resolverModelo(CotizacionRequest req) {

@@ -1,6 +1,7 @@
 package com.nexus.backend.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -12,6 +13,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -84,12 +86,20 @@ public class Users {
     private Boolean superUsuario = false; // Exclusivo de TI: permite bypass total ante bloqueos o licencias
 
     // --- FIRMA AUTÓGRAFA DIGITAL (COTIZACIONES Y VALIDACIÓN VEF-20) ---
+    // Nunca se serializa en respuestas normales (ADR-001 / R1); solo sale en /firmas y /reportes/trazabilidad.
+    @JsonIgnore
     @Column(name = "firma_autografa_url", columnDefinition = "TEXT")
-    private String firmaAutografaUrl; // Imagen PNG Base64 o URL de la firma autógrafa con fondo transparente
+    private String firmaAutografaUrl; // Imagen PNG/JPEG Base64 de la firma autógrafa
 
     @JsonIgnore
     @Column(name = "firma_hash_seguridad", length = 255)
-    private String firmaHashSeguridad; // Hash criptográfico de verificación para sellar documentos PDF
+    private String firmaHashSeguridad; // Hash SHA-256 hexadecimal de los bytes decodificados
+
+    @Transient
+    @JsonProperty(value = "tieneFirmaRegistrada", access = JsonProperty.Access.READ_ONLY)
+    public boolean isTieneFirmaRegistrada() {
+        return this.firmaAutografaUrl != null && !this.firmaAutografaUrl.isBlank();
+    }
 
     // --- AUDITORÍA Y TRAZABILIDAD ---
     @Column(name = "ultimo_login")

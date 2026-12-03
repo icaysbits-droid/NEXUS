@@ -54,7 +54,8 @@ public class SecurityConfig {
                         "ROLE_SUPER_ADMIN", "SUPER_ADMIN",
                         "ROLE_ADMIN", "ADMIN",
                         "ROLE_JEFA_VENTAS", "JEFA_VENTAS",
-                        "ROLE_EJECUTIVA", "EJECUTIVA"
+                        "ROLE_EJECUTIVA", "EJECUTIVA",
+                        "ROLE_EJECUTIVA_VENTAS", "EJECUTIVA_VENTAS"
                     )
                 .anyRequest().authenticated()
             )
