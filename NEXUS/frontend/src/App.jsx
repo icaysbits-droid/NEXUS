@@ -5,19 +5,21 @@ import ClientesEjecutiva from './components/ejecutiva/ClientesEjecutiva.jsx';
 import ListaGeneralEjecutiva from './components/ejecutiva/ListaGeneralEjecutiva.jsx';
 import CotizacionEjecutiva from './components/ejecutiva/CotizacionEjecutiva.jsx';
 import GenerarSsEjecutiva from './components/ejecutiva/GenerarSsEjecutiva.jsx';
-import SupervisionEjecutiva from './components/ejecutiva/SupervisionEjecutiva.jsx';
+import SupervisionEjecutiva from './components/ejecutiva/SupervisionEjecutiva';
 import ModelosEjecutiva from './components/ejecutiva/ModelosEjecutiva.jsx';
 import CoreControlShell from './components/core-control/CoreControlShell.jsx';
 import JefaVentasShell from './components/jefa-ventas/JefaVentasShell.jsx';
 import { getActiveSession, clearAuthSession, parseJwt } from './services/auth.js';
+import { purgarCacheFirmasLocal } from './services/firmaService';
 
 function App() {
   const [session, setSession] = useState({ token: null, user: null });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('clientes');
 
-  // Al cargar la app, validamos si existe un token vigente en localStorage
+  // Al cargar la app, purgamos cualquier caché local heredado de firmas y validamos el token vigente
   useEffect(() => {
+    purgarCacheFirmasLocal();
     const currentSession = getActiveSession();
     setSession(currentSession);
     setLoading(false);
@@ -26,6 +28,14 @@ function App() {
   // Callback cuando el login fue exitoso en AuthForm
   const handleLoginSuccess = (userData, jwtToken) => {
     setSession({ token: jwtToken, user: userData });
+  };
+
+  // Actualiza atributos parciales del usuario en sesión (ej. tieneFirmaRegistrada)
+  const handleUserUpdated = (partialUser) => {
+    setSession((prev) => ({
+      ...prev,
+      user: prev.user ? { ...prev.user, ...partialUser } : prev.user
+    }));
   };
 
   // Cierre de sesión (Logout)
@@ -69,6 +79,7 @@ function App() {
         <JefaVentasShell
           user={session.user}
           onLogout={handleLogout}
+          onUserUpdated={handleUserUpdated}
         />
       ) : (
         // 4. Entorno de Ejecutiva de Ventas (Comercial)

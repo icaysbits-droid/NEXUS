@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react';
 import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
 import SvgIcon from '@mui/material/SvgIcon';
 import JefaGraficasKpis from './JefaGraficasKpis';
 import {
@@ -15,6 +17,8 @@ import {
   exportarReporteCsv,
   imprimirReportePdf
 } from '../../utils/exportarReporteMensual';
+import { obtenerReporteTrazabilidad } from '../../services/reportesService';
+import { calcularRangoFechasPeriodo } from '../../services/reporteTrazabilidadExport';
 
 function DollarIcon(props) {
   return (
@@ -73,6 +77,7 @@ export default function JefaResumenComercial({
   const [mesSeleccionado, setMesSeleccionado] = useState('TODOS');
   const [exportAnchorEl, setExportAnchorEl] = useState(null);
   const [exportando, setExportando] = useState(false);
+  const [errorExport, setErrorExport] = useState(null);
 
   const aniosDisponibles = useMemo(
     () => obtenerAniosDisponibles(cotizaciones),
@@ -95,27 +100,51 @@ export default function JefaResumenComercial({
     [cotizaciones, clientes, anioSeleccionado, mesSeleccionado]
   );
 
+  const obtenerTrazabilidadPeriodo = async () => {
+    const { desde, hasta } = calcularRangoFechasPeriodo(anioSeleccionado, mesSeleccionado);
+    return await obtenerReporteTrazabilidad({ desde, hasta });
+  };
+
   const handleExportExcel = async () => {
     setExportAnchorEl(null);
     try {
       setExportando(true);
-      await exportarReporteExcel({ periodoLabel, stats });
+      setErrorExport(null);
+      const reporte = await obtenerTrazabilidadPeriodo();
+      await exportarReporteExcel({ periodoLabel, stats, reporte });
     } catch (err) {
-      console.error('Error al exportar Excel:', err);
-      alert('No se pudo generar el archivo Excel: ' + (err.message || 'Error desconocido'));
+      setErrorExport(err.message || 'No se pudo generar el archivo Excel.');
     } finally {
       setExportando(false);
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     setExportAnchorEl(null);
-    exportarReporteCsv({ periodoLabel, stats });
+    try {
+      setExportando(true);
+      setErrorExport(null);
+      const reporte = await obtenerTrazabilidadPeriodo();
+      exportarReporteCsv({ periodoLabel, stats, reporte });
+    } catch (err) {
+      setErrorExport(err.message || 'No se pudo generar el archivo CSV.');
+    } finally {
+      setExportando(false);
+    }
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     setExportAnchorEl(null);
-    imprimirReportePdf({ periodoLabel, stats, usuarioNombre: 'Jefa de Ventas' });
+    try {
+      setExportando(true);
+      setErrorExport(null);
+      const reporte = await obtenerTrazabilidadPeriodo();
+      imprimirReportePdf({ periodoLabel, stats, reporte });
+    } catch (err) {
+      setErrorExport(err.message || 'No se pudo generar la vista imprimible del reporte.');
+    } finally {
+      setExportando(false);
+    }
   };
 
   return (
@@ -342,6 +371,22 @@ export default function JefaResumenComercial({
           </table>
         </div>
       </div>
+
+      <Snackbar
+        open={Boolean(errorExport)}
+        autoHideDuration={6000}
+        onClose={() => setErrorExport(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert
+          onClose={() => setErrorExport(null)}
+          severity="error"
+          variant="filled"
+          sx={{ width: '100%' }}
+        >
+          {errorExport}
+        </Alert>
+      </Snackbar>
     </div>
   );
 }

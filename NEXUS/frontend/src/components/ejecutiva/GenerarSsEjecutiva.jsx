@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+﻿import { useState, useMemo } from 'react';
 import EjecutivaNav from './EjecutivaNav';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -314,15 +314,15 @@ export default function GenerarSsEjecutiva({
             <div className="core-table-wrap">
               <table className="core-table">
                 <colgroup>
-                  <col style={{ width: '130px' }} /> {/* Folio Cotización */}
-                  <col style={{ width: '160px' }} /> {/* Solicitud de Servicio (SS) */}
-                  <col style={{ minWidth: '300px' }} /> {/* Cliente / Razón Social */}
-                  <col style={{ width: '250px' }} /> {/* Modelo Normativo */}
-                  <col style={{ width: '120px' }} /> {/* Matriz */}
-                  <col style={{ width: '140px' }} /> {/* Total (MXN) */}
-                  <col style={{ width: '120px' }} /> {/* Emisión */}
-                  <col style={{ width: '120px' }} /> {/* Estatus SS */}
-                  <col style={{ width: '130px' }} /> {/* Acciones */}
+                  <col style={{ width: '130px' }} />
+                  <col style={{ width: '160px' }} />
+                  <col style={{ minWidth: '300px' }} />
+                  <col style={{ width: '250px' }} />
+                  <col style={{ width: '120px' }} />
+                  <col style={{ width: '140px' }} />
+                  <col style={{ width: '120px' }} />
+                  <col style={{ width: '120px' }} />
+                  <col style={{ width: '130px' }} />
                 </colgroup>
                 <thead>
                   <tr>

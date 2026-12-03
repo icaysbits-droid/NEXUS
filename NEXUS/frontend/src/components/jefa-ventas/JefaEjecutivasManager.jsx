@@ -1,5 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
-import SignaturePad from 'signature_pad';
+import { useState, useEffect, useMemo } from 'react';
 import Button from '@mui/material/Button';
 import SvgIcon from '@mui/material/SvgIcon';
 import Dialog from '@mui/material/Dialog';
@@ -11,9 +10,14 @@ import MenuItem from '@mui/material/MenuItem';
 import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/material/Alert';
 import Tooltip from '@mui/material/Tooltip';
+import Checkbox from '@mui/material/Checkbox';
 import CircularProgress from '@mui/material/CircularProgress';
-import { getCoreUsers, createCoreUser } from '../../services/coreService';
+import { getCoreUsers } from '../../services/coreService';
 import { whatsappService } from '../../services/whatsappService';
+import { supervisionService } from '../../services/supervisionService';
+import { actualizarFirmaUsuario, prepararImagenFirma } from '../../services/firmaService';
+import CanvasFirmaPad from './CanvasFirmaPad';
+import AltaDrawer from './AltaDrawer';
 import '../../css/Cotizaciones.css';
 import '../../css/core_control.css';
 
@@ -49,254 +53,41 @@ function SignatureIcon(props) {
   );
 }
 
-const FIRMAS_CACHE_KEY = 'nexus_firmas_ejecutivas_cache';
-
-const getFirmasLocalMap = () => {
-  try {
-    return JSON.parse(localStorage.getItem(FIRMAS_CACHE_KEY) || '{}');
-  } catch {
-    return {};
-  }
-};
-
-const saveFirmaLocal = (email, firmaBase64) => {
-  if (!email || !firmaBase64) return;
-  const map = getFirmasLocalMap();
-  map[email.toLowerCase().trim()] = firmaBase64;
-  try {
-    localStorage.setItem(FIRMAS_CACHE_KEY, JSON.stringify(map));
-  } catch {}
-};
-
-/**
- * Recorta los márgenes transparentes alrededor de la firma para exportarla limpia al PDF.
- */
-function exportTrimmedSignaturePng(canvas) {
-  const ctx = canvas.getContext('2d');
-  const { width, height } = canvas;
-  if (!width || !height) return canvas.toDataURL('image/png');
-
-  const pixels = ctx.getImageData(0, 0, width, height).data;
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (pixels[(y * width + x) * 4 + 3] > 0) {
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-
-  if (maxX < minX || maxY < minY) {
-    return canvas.toDataURL('image/png');
-  }
-
-  const padding = Math.round(10 * Math.max(window.devicePixelRatio || 1, 1));
-  const sx = Math.max(0, minX - padding);
-  const sy = Math.max(0, minY - padding);
-  const sw = Math.min(width - sx, maxX - minX + 1 + padding * 2);
-  const sh = Math.min(height - sy, maxY - minY + 1 + padding * 2);
-
-  const trimmed = document.createElement('canvas');
-  trimmed.width = sw;
-  trimmed.height = sh;
-  trimmed.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
-  return trimmed.toDataURL('image/png');
-}
-
-/**
- * Componente interactivo de Lienzo para Firma Autógrafa (signature_pad con escalado HiDPI)
- */
-function CanvasFirmaPad({ onFirmaCapturada, onLimpiar }) {
-  const canvasRef = useRef(null);
-  const padRef = useRef(null);
-  const onFirmaCapturadaRef = useRef(onFirmaCapturada);
-  const [tieneTrazos, setTieneTrazos] = useState(false);
-
-  useEffect(() => {
-    onFirmaCapturadaRef.current = onFirmaCapturada;
-  }, [onFirmaCapturada]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-
-    const pad = new SignaturePad(canvas, {
-      minWidth: 0.9,
-      maxWidth: 2.4,
-      penColor: '#0f2a4a',
-      backgroundColor: 'rgba(0, 0, 0, 0)',
-      throttle: 8
-    });
-    padRef.current = pad;
-
-    const syncCanvasSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-
-      const ratio = Math.max(window.devicePixelRatio || 1, 1);
-      const targetWidth = Math.round(rect.width * ratio);
-      const targetHeight = Math.round(rect.height * ratio);
-
-      if (canvas.width === targetWidth && canvas.height === targetHeight) return;
-
-      const strokes = pad.toData();
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      pad.clear();
-      if (strokes && strokes.length > 0) {
-        pad.fromData(strokes);
-      }
-    };
-
-    syncCanvasSize();
-
-    const handleEndStroke = () => {
-      const empty = pad.isEmpty();
-      setTieneTrazos(!empty);
-    };
-
-    pad.addEventListener('endStroke', handleEndStroke);
-
-    const resizeObserver = new ResizeObserver(() => {
-      syncCanvasSize();
-    });
-    resizeObserver.observe(canvas);
-
-    return () => {
-      resizeObserver.disconnect();
-      pad.removeEventListener('endStroke', handleEndStroke);
-      pad.off();
-      padRef.current = null;
-    };
-  }, []);
-
-  const limpiar = () => {
-    if (padRef.current) {
-      padRef.current.clear();
-    }
-    setTieneTrazos(false);
-    if (onLimpiar) onLimpiar();
-  };
-
-  const aceptarFirma = () => {
-    const pad = padRef.current;
-    const canvas = canvasRef.current;
-    if (!pad || !canvas || pad.isEmpty()) return;
-    if (onFirmaCapturadaRef.current) {
-      onFirmaCapturadaRef.current(exportTrimmedSignaturePng(canvas));
-    }
-  };
-
+function CrossReviewIcon(props) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      <div
-        style={{
-          border: '2px dashed #cbd5e1',
-          borderRadius: '8px',
-          backgroundColor: '#ffffff',
-          position: 'relative',
-          overflow: 'hidden',
-          touchAction: 'none'
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          style={{
-            display: 'block',
-            width: '100%',
-            height: '150px',
-            cursor: 'crosshair',
-            backgroundColor: 'transparent'
-          }}
-        />
-        {!tieneTrazos && (
-          <div
-            style={{
-              position: 'absolute',
-              top: '50%',
-              left: '50%',
-              transform: 'translate(-50%, -50%)',
-              color: '#94a3b8',
-              fontSize: '12px',
-              pointerEvents: 'none',
-              textAlign: 'center'
-            }}
-          >
-            ✍️ Trace su firma autógrafa aquí con el ratón, lápiz o pantalla táctil
-          </div>
-        )}
-      </div>
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-        <span style={{ fontSize: '11px', color: '#64748b' }}>
-          Realiza todos los trazos que necesites y presiona <strong>Aceptar Firma</strong> al terminar.
-        </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Button
-            size="small"
-            onClick={limpiar}
-            disabled={!tieneTrazos}
-            sx={{ textTransform: 'none', fontSize: '11.5px', color: '#64748b' }}
-          >
-            Borrar / Limpiar
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={aceptarFirma}
-            disabled={!tieneTrazos}
-            sx={{
-              textTransform: 'none',
-              fontSize: '12px',
-              fontWeight: 600,
-              backgroundColor: '#16a34a',
-              borderRadius: '6px',
-              boxShadow: 'none',
-              '&:hover': { backgroundColor: '#15803d', boxShadow: 'none' }
-            }}
-          >
-            Aceptar Firma
-          </Button>
-        </div>
-      </div>
-    </div>
+    <SvgIcon {...props} sx={{ fontSize: 16 }}>
+      <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+    </SvgIcon>
   );
 }
 
-const INITIAL_FORM = {
-  nombre: '',
-  apellido: '',
-  email: '',
-  password: '',
-  telefonoContacto: '',
-  tituloCargo: 'Ejecutiva de Ventas',
-  canalWhatsAppId: '',
-  firmaAutografaUrl: ''
-};
+function CheckIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 16 }}>
+      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+    </SvgIcon>
+  );
+}
+
+// Roles que se consideran Ejecutiva de Ventas (EJECUTIVA_VENTAS es alias aceptado por SecurityConfig)
+const ROLES_EJECUTIVA = ['EJECUTIVA', 'EJECUTIVA_VENTAS'];
+
+// El backend serializa Users con el objeto `rol` ({ nombre }); `role` se conserva por compatibilidad
+const getRolNombre = (u) => String(u?.rol?.nombre || u?.role || '').trim().toUpperCase();
+
+const formatNombre = (u) =>
+  `${u?.nombre || ''} ${u?.apellido || ''}`.trim() || u?.email || `ID #${u?.id}`;
 
 export default function JefaEjecutivasManager() {
   const [usuarios, setUsuarios] = useState([]);
   const [canales, setCanales] = useState([]);
-  const [firmasLocales, setFirmasLocales] = useState(getFirmasLocalMap());
   const [loading, setLoading] = useState(true);
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstatus, setFiltroEstatus] = useState('TODOS');
   const [filtroLinea, setFiltroLinea] = useState('TODAS');
 
-  // Modal Alta
-  const [openModalAlta, setOpenModalAlta] = useState(false);
-  const [formData, setFormData] = useState(INITIAL_FORM);
-  const [metodoFirma, setMetodoFirma] = useState('dibujar'); // 'dibujar' | 'subir'
-  const [guardando, setGuardando] = useState(false);
+  // Drawer de Alta de Ejecutiva
+  const [altaDrawerOpen, setAltaDrawerOpen] = useState(false);
 
   // Modal Asignar Línea
   const [modalAsignarLinea, setModalAsignarLinea] = useState(false);
@@ -304,11 +95,21 @@ export default function JefaEjecutivasManager() {
   const [canalSeleccionadoId, setCanalSeleccionadoId] = useState('');
   const [guardandoAsignacion, setGuardandoAsignacion] = useState(false);
 
-  // Modal Ver/Actualizar Firma de ejecutiva existente
+  // Modal Registrar/Reemplazar Firma de ejecutiva existente (D1: nunca muestra firma almacenada)
   const [modalFirmaOpen, setModalFirmaOpen] = useState(false);
   const [ejecutivaFirmaTarget, setEjecutivaFirmaTarget] = useState(null);
   const [tempFirmaUrl, setTempFirmaUrl] = useState('');
   const [metodoFirmaEdicion, setMetodoFirmaEdicion] = useState('dibujar');
+  const [confirmandoReemplazo, setConfirmandoReemplazo] = useState(false);
+  const [guardandoFirma, setGuardandoFirma] = useState(false);
+  const [errorFirmaModal, setErrorFirmaModal] = useState(null);
+
+  // Revisión cruzada (matriz de supervisión: revisora -> compañeras revisadas)
+  const [asignacionesRevision, setAsignacionesRevision] = useState([]);
+  const [modalRevisionOpen, setModalRevisionOpen] = useState(false);
+  const [revisoraTarget, setRevisoraTarget] = useState(null);
+  const [revisadasSeleccionadas, setRevisadasSeleccionadas] = useState([]);
+  const [guardandoRevision, setGuardandoRevision] = useState(false);
 
   // Toast
   const [toast, setToast] = useState({ open: false, severity: 'success', message: '' });
@@ -316,26 +117,37 @@ export default function JefaEjecutivasManager() {
   const cargarDatos = async () => {
     setLoading(true);
     try {
-      const [usersData, canalesData] = await Promise.allSettled([
+      const [usersData, canalesData, catalogoComercialData, asignacionesData] = await Promise.allSettled([
         getCoreUsers(),
-        whatsappService.getCanales()
+        whatsappService.getCanales(),
+        supervisionService.listarEjecutivas(),
+        supervisionService.listarAsignaciones()
       ]);
 
+      // /api/auth/users es exclusivo de Admin/TI (incluye cuentas inactivas).
+      // La Jefa de Ventas recibe 403 ahí, así que usa el catálogo comercial de supervisión (solo cuentas activas).
       if (usersData.status === 'fulfilled' && Array.isArray(usersData.value)) {
         setUsuarios(usersData.value);
+      } else if (catalogoComercialData.status === 'fulfilled' && Array.isArray(catalogoComercialData.value)) {
+        setUsuarios(catalogoComercialData.value);
       } else {
-        setUsuarios([
-          { id: 2, nombre: 'Marisol', apellido: 'Herrera', email: 'marisol.herrera@icays.com', telefonoContacto: '4429876543', role: 'EJECUTIVA_VENTAS', activo: true },
-          { id: 3, nombre: 'Alejandra', apellido: 'Romero', email: 'alejandra.romero@icays.com', telefonoContacto: '4421112233', role: 'EJECUTIVA_VENTAS', activo: true },
-          { id: 4, nombre: 'Carmen', apellido: 'Morales', email: 'carmen.morales@icays.com', telefonoContacto: '4425556677', role: 'EJECUTIVA_VENTAS', activo: true }
-        ]);
+        setUsuarios([]);
+        setToast({
+          open: true,
+          severity: 'error',
+          message: 'No se pudo cargar la lista de ejecutivas desde el servidor.'
+        });
       }
 
       if (canalesData.status === 'fulfilled' && Array.isArray(canalesData.value)) {
         setCanales(canalesData.value);
       }
 
-      setFirmasLocales(getFirmasLocalMap());
+      if (asignacionesData.status === 'fulfilled' && Array.isArray(asignacionesData.value)) {
+        setAsignacionesRevision(asignacionesData.value.filter((a) => a.activa));
+      } else {
+        setAsignacionesRevision([]);
+      }
     } catch (err) {
       console.error('Error al cargar colaboradoras:', err);
       setToast({
@@ -353,12 +165,32 @@ export default function JefaEjecutivasManager() {
   }, []);
 
   // Filtrar solo ejecutivas de ventas
-  const ejecutivas = useMemo(() => {
-    return usuarios.filter((u) => {
-      const r = (u.role || u.roles || '').toUpperCase();
-      return r.includes('EJECUTIVA') || r.includes('VENTAS') || r.includes('USER');
+  const ejecutivas = useMemo(
+    () => usuarios.filter((u) => ROLES_EJECUTIVA.includes(getRolNombre(u))),
+    [usuarios]
+  );
+
+  // Revisión cruzada: a quién revisa cada ejecutiva y quién la revisa a ella
+  const revisionPorEjecutiva = useMemo(() => {
+    const map = {};
+    const entrada = (id) => {
+      const key = String(id);
+      if (!map[key]) map[key] = { revisaA: [], revisadaPor: [] };
+      return map[key];
+    };
+    asignacionesRevision.forEach((a) => {
+      if (!a.revisora?.id || !a.ejecutivaRevisada?.id) return;
+      entrada(a.revisora.id).revisaA.push(a.ejecutivaRevisada);
+      entrada(a.ejecutivaRevisada.id).revisadaPor.push(a.revisora);
     });
-  }, [usuarios]);
+    return map;
+  }, [asignacionesRevision]);
+
+  // Compañeras que puede revisar la ejecutiva seleccionada (activas y nunca ella misma)
+  const candidatasRevision = useMemo(() => {
+    if (!revisoraTarget) return [];
+    return ejecutivas.filter((u) => u.activo !== false && u.id !== revisoraTarget.id);
+  }, [ejecutivas, revisoraTarget]);
 
   // Mapa de línea de WhatsApp por ejecutiva
   const canalPorEjecutiva = useMemo(() => {
@@ -402,92 +234,27 @@ export default function JefaEjecutivasManager() {
   }, [ejecutivas, busqueda, filtroEstatus, filtroLinea, canalPorEjecutiva]);
 
   // Subir archivo de imagen para firma
-  const handleArchivoFirma = (e, callback) => {
+  const handleArchivoFirma = async (e, callback) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setToast({
-        open: true,
-        severity: 'warning',
-        message: 'Por favor suba una imagen válida en formato PNG o JPG.'
-      });
-      return;
+    setErrorFirmaModal(null);
+    try {
+      callback(await prepararImagenFirma(file));
+    } catch (err) {
+      setErrorFirmaModal(err.message);
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const base64 = event.target.result;
-      callback(base64);
-    };
-    reader.readAsDataURL(file);
   };
 
-  // Registro de nueva ejecutiva
-  const handleRegistrarEjecutiva = async (e) => {
-    e.preventDefault();
-    if (!formData.nombre.trim() || !formData.apellido.trim() || !formData.email.trim() || !formData.password.trim()) {
-      setToast({
-        open: true,
-        severity: 'warning',
-        message: 'Por favor complete todos los campos obligatorios (*).'
-      });
-      return;
-    }
-
-    setGuardando(true);
-    try {
-      const emailNormalizado = formData.email.trim().toLowerCase();
-
-      // Payload seguro para /api/auth/register
-      const payloadUser = {
-        nombre: formData.nombre.trim(),
-        apellido: formData.apellido.trim(),
-        email: emailNormalizado,
-        password: formData.password,
-        telefonoContacto: formData.telefonoContacto.trim(),
-        tituloCargo: 'Ejecutiva de Ventas',
-        role: 'EJECUTIVA_VENTAS',
-        activo: true,
-        superUsuario: false,
-        firmaAutografaUrl: formData.firmaAutografaUrl || null
-      };
-
-      const nuevoUsuario = await createCoreUser(payloadUser);
-
-      // Guardar firma en caché local para inmediatez en cotizaciones
-      if (formData.firmaAutografaUrl) {
-        saveFirmaLocal(emailNormalizado, formData.firmaAutografaUrl);
-      }
-
-      // Si seleccionó una línea de WhatsApp corporativa, vincularla
-      if (formData.canalWhatsAppId) {
-        try {
-          const usuarioId = nuevoUsuario?.id || Date.now();
-          await whatsappService.reasignarCanal(formData.canalWhatsAppId, usuarioId);
-        } catch (waErr) {
-          console.warn('Línea WhatsApp no asignada de inmediato:', waErr.message);
-        }
-      }
-
-      setToast({
-        open: true,
-        severity: 'success',
-        message: `Ejecutiva "${formData.nombre} ${formData.apellido}" registrada con firma autógrafa digital.`
-      });
-
-      setOpenModalAlta(false);
-      setFormData(INITIAL_FORM);
-      await cargarDatos();
-    } catch (err) {
-      setToast({
-        open: true,
-        severity: 'error',
-        message: err.message || 'Error al registrar la ejecutiva.'
-      });
-    } finally {
-      setGuardando(false);
-    }
+  // Alta registrada desde el AltaDrawer
+  const handleEjecutivaRegistrada = async ({ ejecutiva, aviso }) => {
+    setAltaDrawerOpen(false);
+    setToast({
+      open: true,
+      severity: aviso ? 'warning' : 'success',
+      message: aviso || `Ejecutiva "${formatNombre(ejecutiva)}" registrada correctamente.`
+    });
+    await cargarDatos();
   };
 
   // Abrir modal de asignación de línea
@@ -531,28 +298,109 @@ export default function JefaEjecutivasManager() {
     }
   };
 
-  // Abrir modal para ver o actualizar firma de ejecutiva existente
+  // Abrir modal para registrar o reemplazar firma de ejecutiva existente (D1: sin mostrar imagen almacenada)
   const handleAbrirFirmaModal = (ejecutiva) => {
     setEjecutivaFirmaTarget(ejecutiva);
-    const firmaGuardada = ejecutiva.firmaAutografaUrl || firmasLocales[ejecutiva.email?.toLowerCase().trim()] || '';
-    setTempFirmaUrl(firmaGuardada);
+    setTempFirmaUrl('');
     setMetodoFirmaEdicion('dibujar');
+    setConfirmandoReemplazo(false);
+    setErrorFirmaModal(null);
     setModalFirmaOpen(true);
   };
 
-  const handleGuardarFirmaExistente = () => {
+  const handleGuardarFirmaExistente = async () => {
     if (!ejecutivaFirmaTarget || !tempFirmaUrl) {
-      setToast({ open: true, severity: 'warning', message: 'Por favor capture o suba la firma.' });
+      setErrorFirmaModal('Por favor capture o suba una firma válida.');
       return;
     }
-    saveFirmaLocal(ejecutivaFirmaTarget.email, tempFirmaUrl);
-    setFirmasLocales(getFirmasLocalMap());
-    setToast({
-      open: true,
-      severity: 'success',
-      message: `Firma autógrafa actualizada para ${ejecutivaFirmaTarget.nombre}.`
-    });
-    setModalFirmaOpen(false);
+
+    // Si ya tenía firma registrada, pedir confirmación antes de reemplazar
+    if (ejecutivaFirmaTarget.tieneFirmaRegistrada && !confirmandoReemplazo) {
+      setConfirmandoReemplazo(true);
+      return;
+    }
+
+    setGuardandoFirma(true);
+    setErrorFirmaModal(null);
+    try {
+      const dataUrlPreparada = await prepararImagenFirma(tempFirmaUrl);
+      const respuesta = await actualizarFirmaUsuario(ejecutivaFirmaTarget.id, dataUrlPreparada);
+
+      setUsuarios((prev) =>
+        prev.map((u) =>
+          String(u.id) === String(ejecutivaFirmaTarget.id)
+            ? { ...u, tieneFirmaRegistrada: Boolean(respuesta.tieneFirmaRegistrada) }
+            : u
+        )
+      );
+
+      setToast({
+        open: true,
+        severity: 'success',
+        message: `Firma autógrafa guardada en el servidor para ${ejecutivaFirmaTarget.nombre}.`
+      });
+      setModalFirmaOpen(false);
+      setTempFirmaUrl('');
+      setConfirmandoReemplazo(false);
+    } catch (err) {
+      setErrorFirmaModal(err.message || 'No se pudo guardar la firma autógrafa.');
+      setConfirmandoReemplazo(false);
+    } finally {
+      setGuardandoFirma(false);
+    }
+  };
+
+  // Abrir modal de revisión cruzada precargando las compañeras que ya revisa
+  const handleAbrirRevision = (ejecutiva) => {
+    const idsCandidatas = new Set(
+      ejecutivas.filter((u) => u.activo !== false && u.id !== ejecutiva.id).map((u) => u.id)
+    );
+    const actuales = (revisionPorEjecutiva[String(ejecutiva.id)]?.revisaA || [])
+      .map((u) => u.id)
+      .filter((id) => idsCandidatas.has(id));
+
+    setRevisoraTarget(ejecutiva);
+    setRevisadasSeleccionadas(actuales);
+    setModalRevisionOpen(true);
+  };
+
+  const toggleRevisada = (id) => {
+    setRevisadasSeleccionadas((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleGuardarRevision = async () => {
+    if (!revisoraTarget) return;
+    setGuardandoRevision(true);
+    try {
+      await supervisionService.guardarAsignaciones({
+        revisoraId: revisoraTarget.id,
+        ejecutivasRevisadasIds: revisadasSeleccionadas,
+        reemplazar: true
+      });
+
+      const asignaciones = await supervisionService.listarAsignaciones();
+      setAsignacionesRevision(Array.isArray(asignaciones) ? asignaciones.filter((a) => a.activa) : []);
+
+      setToast({
+        open: true,
+        severity: 'success',
+        message:
+          revisadasSeleccionadas.length > 0
+            ? `${formatNombre(revisoraTarget)} revisará las cotizaciones de ${revisadasSeleccionadas.length} compañera(s).`
+            : `${formatNombre(revisoraTarget)} ya no tiene compañeras asignadas para revisión.`
+      });
+      setModalRevisionOpen(false);
+    } catch (err) {
+      setToast({
+        open: true,
+        severity: 'error',
+        message: err.message || 'No se pudo guardar la revisión cruzada.'
+      });
+    } finally {
+      setGuardandoRevision(false);
+    }
   };
 
   return (
@@ -562,7 +410,7 @@ export default function JefaEjecutivasManager() {
         <div className="cotizaciones-titulo">
           <h2>Equipo Comercial y Ejecutivas de Ventas</h2>
           <p className="cotizaciones-subtitulo">
-            Control de colaboradoras comerciales, alta de nuevas ejecutivas y gestión de firmas autógrafas para cotizaciones
+            Control de colaboradoras comerciales, alta de nuevas ejecutivas, firmas autógrafas y revisión cruzada de cotizaciones
           </p>
         </div>
 
@@ -585,11 +433,7 @@ export default function JefaEjecutivasManager() {
           <Button
             variant="contained"
             size="small"
-            onClick={() => {
-              setFormData(INITIAL_FORM);
-              setMetodoFirma('dibujar');
-              setOpenModalAlta(true);
-            }}
+            onClick={() => setAltaDrawerOpen(true)}
             startIcon={<UserPlusIcon />}
             sx={{
               backgroundColor: '#0284c7',
@@ -650,7 +494,8 @@ export default function JefaEjecutivasManager() {
             <thead>
               <tr>
                 <th>Colaboradora / Ejecutiva</th>
-                <th>Firma Autógrafa (Firma 1)</th>
+                <th>Correo</th>
+                <th>Revisión Cruzada (Revisa a)</th>
                 <th>Línea Oficial WhatsApp</th>
                 <th>Teléfono Contacto</th>
                 <th style={{ textAlign: 'center' }}>Estatus</th>
@@ -660,14 +505,14 @@ export default function JefaEjecutivasManager() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan={7} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
                     <CircularProgress size={24} sx={{ color: '#0284c7', mb: 1 }} />
                     <div>Cargando equipo de ventas...</div>
                   </td>
                 </tr>
               ) : filtradas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
+                  <td colSpan={7} style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
                     No se encontraron ejecutivas con los filtros seleccionados.
                   </td>
                 </tr>
@@ -676,7 +521,8 @@ export default function JefaEjecutivasManager() {
                   const canal = canalPorEjecutiva[String(e.id)];
                   const estaActiva = e.activo !== false;
                   const iniciales = `${(e.nombre || 'E').charAt(0)}${(e.apellido || '').charAt(0)}`.toUpperCase();
-                  const firma = e.firmaAutografaUrl || firmasLocales[e.email?.toLowerCase().trim()];
+                  const tieneFirma = Boolean(e.tieneFirmaRegistrada);
+                  const revision = revisionPorEjecutiva[String(e.id)] || { revisaA: [], revisadaPor: [] };
 
                   return (
                     <tr key={e.id}>
@@ -700,67 +546,59 @@ export default function JefaEjecutivasManager() {
                           >
                             {iniciales}
                           </div>
-                          <div>
-                            <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '13px' }}>
-                              {e.nombre} {e.apellido || ''}
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#64748b' }}>
-                              {e.email}
-                            </div>
+                          <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '13px' }}>
+                            {e.nombre} {e.apellido || ''}
                           </div>
                         </div>
                       </td>
 
-                      {/* Firma Autógrafa */}
+                      {/* Correo */}
+                      <td style={{ color: '#475569', fontSize: '12px' }}>
+                        {e.email || '—'}
+                      </td>
+
+                      {/* Revisión Cruzada */}
                       <td>
-                        {firma ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div
-                              onClick={() => handleAbrirFirmaModal(e)}
-                              style={{
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                backgroundColor: '#f0fdf4',
-                                border: '1px solid #bbf7d0',
-                                padding: '3px 8px',
-                                borderRadius: '6px'
-                              }}
-                              title="Haga clic para ver o cambiar la firma autógrafa"
-                            >
-                              <img
-                                src={firma}
-                                alt="Firma"
+                        {revision.revisaA.length > 0 ? (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxWidth: '240px' }}>
+                            {revision.revisaA.map((u) => (
+                              <span
+                                key={u.id}
                                 style={{
-                                  maxHeight: '22px',
-                                  maxWidth: '55px',
-                                  objectFit: 'contain',
-                                  display: 'block'
+                                  display: 'inline-block',
+                                  backgroundColor: '#eef2ff',
+                                  color: '#3730a3',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                  border: '1px solid #c7d2fe'
                                 }}
-                              />
-                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#166534' }}>
-                                Firma Verificada
+                              >
+                                {formatNombre(u)}
                               </span>
-                            </div>
+                            ))}
                           </div>
                         ) : (
-                          <Button
-                            size="small"
-                            onClick={() => handleAbrirFirmaModal(e)}
-                            startIcon={<SignatureIcon />}
-                            sx={{
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              backgroundColor: '#f1f5f9',
+                              color: '#64748b',
                               fontSize: '11px',
-                              textTransform: 'none',
-                              color: '#b45309',
-                              backgroundColor: '#fef3c7',
-                              border: '1px dashed #fde68a',
+                              fontWeight: 600,
+                              padding: '2px 8px',
                               borderRadius: '6px',
-                              padding: '2px 8px'
+                              border: '1px dashed #cbd5e1'
                             }}
                           >
-                            + Subir Firma
-                          </Button>
+                            Sin asignar
+                          </span>
+                        )}
+                        {revision.revisadaPor.length > 0 && (
+                          <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '4px' }}>
+                            La revisa: {revision.revisadaPor.map(formatNombre).join(', ')}
+                          </div>
                         )}
                       </td>
 
@@ -847,27 +685,63 @@ export default function JefaEjecutivasManager() {
                           >
                             Línea
                           </Button>
-                          <Button
-                            variant="outlined"
-                            size="small"
-                            onClick={() => handleAbrirFirmaModal(e)}
-                            startIcon={<SignatureIcon />}
-                            sx={{
-                              textTransform: 'none',
-                              fontWeight: 700,
-                              fontSize: '11px',
-                              color: '#475569',
-                              borderColor: '#cbd5e1',
-                              backgroundColor: '#ffffff',
-                              borderRadius: '6px',
-                              padding: '2px 8px',
-                              '&:hover': {
-                                backgroundColor: '#f1f5f9'
-                              }
-                            }}
+                          <Tooltip
+                            title={tieneFirma ? 'Firma registrada: reemplazar firma' : 'Sin firma registrada: capturar firma'}
+                            arrow
                           >
-                            Firma
-                          </Button>
+                            <Button
+                              variant="outlined"
+                              size="small"
+                              onClick={() => handleAbrirFirmaModal(e)}
+                              startIcon={tieneFirma ? <CheckIcon /> : <SignatureIcon />}
+                              sx={{
+                                textTransform: 'none',
+                                fontWeight: 700,
+                                fontSize: '11px',
+                                color: tieneFirma ? '#166534' : '#b45309',
+                                borderColor: tieneFirma ? '#bbf7d0' : '#fde68a',
+                                backgroundColor: tieneFirma ? '#f0fdf4' : '#fef3c7',
+                                borderRadius: '6px',
+                                padding: '2px 8px',
+                                '&:hover': {
+                                  backgroundColor: tieneFirma ? '#dcfce7' : '#fde68a',
+                                  borderColor: tieneFirma ? '#16a34a' : '#f59e0b'
+                                }
+                              }}
+                            >
+                              {tieneFirma ? 'Firma registrada' : 'Sin firma'}
+                            </Button>
+                          </Tooltip>
+                          <Tooltip
+                            title={estaActiva ? 'Asignar de quién revisa cotizaciones' : 'La cuenta está inactiva'}
+                            arrow
+                          >
+                            <span>
+                              <Button
+                                variant="outlined"
+                                size="small"
+                                disabled={!estaActiva}
+                                onClick={() => handleAbrirRevision(e)}
+                                startIcon={<CrossReviewIcon />}
+                                sx={{
+                                  textTransform: 'none',
+                                  fontWeight: 700,
+                                  fontSize: '11px',
+                                  color: '#4338ca',
+                                  borderColor: '#c7d2fe',
+                                  backgroundColor: '#eef2ff',
+                                  borderRadius: '6px',
+                                  padding: '2px 8px',
+                                  '&:hover': {
+                                    backgroundColor: '#e0e7ff',
+                                    borderColor: '#4338ca'
+                                  }
+                                }}
+                              >
+                                Revisión
+                              </Button>
+                            </span>
+                          </Tooltip>
                         </div>
                       </td>
                     </tr>
@@ -880,309 +754,29 @@ export default function JefaEjecutivasManager() {
       </div>
 
       {/* ========================================================================= */}
-      {/* MODAL: DAR DE ALTA NUEVA EJECUTIVA CON FIRMA AUTÓGRAFA                    */}
+      {/* DRAWER: DAR DE ALTA NUEVA EJECUTIVA DE VENTAS                             */}
       {/* ========================================================================= */}
-      <Dialog
-        open={openModalAlta}
-        onClose={() => !guardando && setOpenModalAlta(false)}
-        maxWidth="md"
-        fullWidth
-        PaperProps={{
-          style: { borderRadius: '12px', padding: '4px' }
-        }}
-      >
-        <DialogTitle style={{ fontWeight: 800, color: '#0f172a', fontSize: '17px' }}>
-          👤 Dar de Alta Nueva Ejecutiva de Ventas
-        </DialogTitle>
-        <DialogContent dividers>
-          <form id="form-alta-ejecutiva" onSubmit={handleRegistrarEjecutiva} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                  Nombre(s):*
-                </label>
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder="Ej. Carmen"
-                  value={formData.nombre}
-                  onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
-                  disabled={guardando}
-                  required
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                  Apellido(s):*
-                </label>
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder="Ej. Morales"
-                  value={formData.apellido}
-                  onChange={(e) => setFormData({ ...formData, apellido: e.target.value })}
-                  disabled={guardando}
-                  required
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                  Correo Electrónico Corporativo:*
-                </label>
-                <TextField
-                  fullWidth
-                  size="small"
-                  type="email"
-                  placeholder="carmen.morales@icays.com"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  disabled={guardando}
-                  required
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                  Contraseña Temporal de Acceso:*
-                </label>
-                <TextField
-                  fullWidth
-                  size="small"
-                  type="password"
-                  placeholder="Mínimo 8 caracteres"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  disabled={guardando}
-                  required
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                  Teléfono de Contacto (10 dígitos):
-                </label>
-                <TextField
-                  fullWidth
-                  size="small"
-                  placeholder="Ej. 4421234567"
-                  value={formData.telefonoContacto}
-                  onChange={(e) => setFormData({ ...formData, telefonoContacto: e.target.value })}
-                  disabled={guardando}
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                  Asignar Línea Oficial de WhatsApp (Opcional):
-                </label>
-                <TextField
-                  select
-                  fullWidth
-                  size="small"
-                  value={formData.canalWhatsAppId}
-                  onChange={(e) => setFormData({ ...formData, canalWhatsAppId: e.target.value })}
-                  disabled={guardando}
-                >
-                  <MenuItem value="">
-                    <em>Sin asignar (Asignar más tarde)</em>
-                  </MenuItem>
-                  {canales.map((c) => (
-                    <MenuItem key={c.id} value={String(c.id)}>
-                      {c.aliasLinea} — {c.numeroTelefono} {c.esLineaDefault ? '(⭐ Default)' : ''}
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </div>
-            </div>
-
-            {/* SECCIÓN: FIRMA AUTÓGRAFA DIGITAL */}
-            <div
-              style={{
-                marginTop: '6px',
-                border: '1px solid #e2e8f0',
-                borderRadius: '10px',
-                padding: '14px',
-                backgroundColor: '#f8fafc'
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div>
-                  <div style={{ fontSize: '13px', fontWeight: 800, color: '#0f172a' }}>
-                    🖋️ Firma Autógrafa Digital (Firma 1 de Cotizaciones)
-                  </div>
-                  <div style={{ fontSize: '11.5px', color: '#64748b' }}>
-                    Esta firma se estampará en los presupuestos oficiales que emita la ejecutiva en formato PDF.
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '4px' }}>
-                  <Button
-                    size="small"
-                    variant={metodoFirma === 'dibujar' ? 'contained' : 'outlined'}
-                    onClick={() => setMetodoFirma('dibujar')}
-                    sx={{
-                      textTransform: 'none',
-                      fontSize: '11px',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      backgroundColor: metodoFirma === 'dibujar' ? '#0284c7' : 'transparent'
-                    }}
-                  >
-                    Dibujar en Pantalla
-                  </Button>
-                  <Button
-                    size="small"
-                    variant={metodoFirma === 'subir' ? 'contained' : 'outlined'}
-                    onClick={() => setMetodoFirma('subir')}
-                    sx={{
-                      textTransform: 'none',
-                      fontSize: '11px',
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      backgroundColor: metodoFirma === 'subir' ? '#0284c7' : 'transparent'
-                    }}
-                  >
-                    Subir Imagen
-                  </Button>
-                </div>
-              </div>
-
-              {/* Si ya hay firma capturada: vista previa */}
-              {formData.firmaAutografaUrl ? (
-                <div
-                  style={{
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #bbf7d0',
-                    borderRadius: '8px',
-                    padding: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <div
-                      style={{
-                        backgroundColor: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        borderRadius: '6px',
-                        padding: '6px 12px'
-                      }}
-                    >
-                      <img
-                        src={formData.firmaAutografaUrl}
-                        alt="Firma autógrafa capturada"
-                        style={{ maxHeight: '55px', maxWidth: '140px', objectFit: 'contain', display: 'block' }}
-                      />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#166534' }}>
-                        ✅ Firma autógrafa lista para vincular
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#64748b' }}>
-                        Firma 1 • {formData.nombre || 'Ejecutiva'} {formData.apellido || ''}
-                      </div>
-                    </div>
-                  </div>
-
-                  <Button
-                    size="small"
-                    color="error"
-                    onClick={() => setFormData({ ...formData, firmaAutografaUrl: '' })}
-                    sx={{ textTransform: 'none', fontSize: '11.5px' }}
-                  >
-                    Eliminar y Rehacer
-                  </Button>
-                </div>
-              ) : (
-                /* Captura de firma */
-                <div>
-                  {metodoFirma === 'dibujar' ? (
-                    <CanvasFirmaPad
-                      onFirmaCapturada={(base64) => setFormData((prev) => ({ ...prev, firmaAutografaUrl: base64 }))}
-                      onLimpiar={() => setFormData((prev) => ({ ...prev, firmaAutografaUrl: '' }))}
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        border: '2px dashed #cbd5e1',
-                        borderRadius: '8px',
-                        padding: '20px',
-                        textAlign: 'center',
-                        backgroundColor: '#ffffff'
-                      }}
-                    >
-                      <input
-                        type="file"
-                        accept="image/png, image/jpeg"
-                        id="archivo-firma-input"
-                        style={{ display: 'none' }}
-                        onChange={(e) => handleArchivoFirma(e, (base64) => setFormData((prev) => ({ ...prev, firmaAutografaUrl: base64 })))}
-                      />
-                      <label htmlFor="archivo-firma-input">
-                        <Button
-                          variant="outlined"
-                          component="span"
-                          size="small"
-                          startIcon={<SignatureIcon />}
-                          sx={{ textTransform: 'none', fontWeight: 600, color: '#0284c7' }}
-                        >
-                          Examinar Imagen de Firma (PNG / JPG)
-                        </Button>
-                      </label>
-                      <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '6px' }}>
-                        Se recomienda imagen escaneada o fotografiada con fondo blanco o transparente
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </form>
-        </DialogContent>
-        <DialogActions style={{ padding: '14px 18px' }}>
-          <Button
-            onClick={() => setOpenModalAlta(false)}
-            disabled={guardando}
-            sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600 }}
-          >
-            Cancelar
-          </Button>
-          <Button
-            type="submit"
-            form="form-alta-ejecutiva"
-            variant="contained"
-            disabled={guardando}
-            sx={{
-              backgroundColor: '#0284c7',
-              textTransform: 'none',
-              fontWeight: 700,
-              borderRadius: '8px',
-              '&:hover': { backgroundColor: '#0369a1' }
-            }}
-          >
-            {guardando ? 'Registrando...' : 'Registrar Ejecutiva con Firma'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <AltaDrawer
+        open={altaDrawerOpen}
+        onClose={() => setAltaDrawerOpen(false)}
+        canales={canales}
+        onRegistrada={handleEjecutivaRegistrada}
+      />
 
       {/* ========================================================================= */}
-      {/* MODAL: VER O ACTUALIZAR FIRMA DE EJECUTIVA EXISTENTE                      */}
+      {/* MODAL: REGISTRAR O REEMPLAZAR FIRMA DE EJECUTIVA EXISTENTE                */}
       {/* ========================================================================= */}
       <Dialog
         open={modalFirmaOpen}
-        onClose={() => setModalFirmaOpen(false)}
+        onClose={() => !guardandoFirma && setModalFirmaOpen(false)}
         maxWidth="sm"
         fullWidth
-        PaperProps={{
-          style: { borderRadius: '12px', padding: '4px' }
+        slotProps={{
+          paper: { style: { borderRadius: '12px', padding: '4px' } }
         }}
       >
         <DialogTitle style={{ fontWeight: 800, color: '#0f172a', fontSize: '17px' }}>
-          🖋️ Firma Autógrafa de la Ejecutiva
+          Firma Autógrafa de la Ejecutiva
         </DialogTitle>
         <DialogContent dividers>
           {ejecutivaFirmaTarget && (
@@ -1192,49 +786,84 @@ export default function JefaEjecutivasManager() {
                   backgroundColor: '#f8fafc',
                   border: '1px solid #e2e8f0',
                   borderRadius: '8px',
-                  padding: '10px 14px'
+                  padding: '10px 14px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  flexWrap: 'wrap'
                 }}
               >
-                <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
-                  {ejecutivaFirmaTarget.nombre} {ejecutivaFirmaTarget.apellido || ''}
+                <div>
+                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
+                    {ejecutivaFirmaTarget.nombre} {ejecutivaFirmaTarget.apellido || ''}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#64748b' }}>
+                    {ejecutivaFirmaTarget.email}
+                  </div>
                 </div>
-                <div style={{ fontSize: '12px', color: '#64748b' }}>
-                  {ejecutivaFirmaTarget.email}
-                </div>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    backgroundColor: ejecutivaFirmaTarget.tieneFirmaRegistrada ? '#dcfce7' : '#fef3c7',
+                    color: ejecutivaFirmaTarget.tieneFirmaRegistrada ? '#166534' : '#b45309',
+                    border: ejecutivaFirmaTarget.tieneFirmaRegistrada ? '1px solid #86efac' : '1px solid #fcd34d'
+                  }}
+                >
+                  {ejecutivaFirmaTarget.tieneFirmaRegistrada
+                    ? 'Esta ejecutiva ya tiene firma registrada'
+                    : 'Sin firma registrada'}
+                </span>
               </div>
+
+              {errorFirmaModal && (
+                <Alert severity="error" sx={{ borderRadius: '8px', fontSize: '12.5px' }}>
+                  {errorFirmaModal}
+                </Alert>
+              )}
+
+              {confirmandoReemplazo && (
+                <Alert severity="warning" sx={{ borderRadius: '8px', fontSize: '12.5px' }}>
+                  Esta ejecutiva ya cuenta con una firma en el sistema. Al confirmar, se reemplazará de forma permanente para los próximos documentos oficiales.
+                </Alert>
+              )}
 
               {tempFirmaUrl ? (
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                    Firma Autógrafa Registrada:
+                    Vista previa de la nueva firma capturada (pendiente de guardar):
                   </label>
                   <div
                     style={{
-                      border: '1px solid #bbf7d0',
-                      backgroundColor: '#f0fdf4',
+                      border: '1px solid #bae6fd',
+                      backgroundColor: '#f0f9ff',
                       borderRadius: '8px',
                       padding: '16px',
-                      textAlign: 'center',
-                      position: 'relative'
+                      textAlign: 'center'
                     }}
                   >
                     <img
                       src={tempFirmaUrl}
-                      alt="Firma de la colaboradora"
+                      alt="Vista previa de nueva firma"
                       style={{ maxHeight: '80px', maxWidth: '220px', objectFit: 'contain', margin: '0 auto', display: 'block' }}
                     />
-                    <div style={{ fontSize: '11px', color: '#166534', marginTop: '8px', fontWeight: 600 }}>
-                      Sello válido para Cotizaciones Oficiales (Firma 1)
-                    </div>
                   </div>
                   <div style={{ marginTop: '10px', textAlign: 'right' }}>
                     <Button
                       size="small"
                       color="error"
-                      onClick={() => setTempFirmaUrl('')}
+                      disabled={guardandoFirma}
+                      onClick={() => {
+                        setTempFirmaUrl('');
+                        setConfirmandoReemplazo(false);
+                        setErrorFirmaModal(null);
+                      }}
                       sx={{ textTransform: 'none', fontSize: '11.5px' }}
                     >
-                      Reemplazar Firma
+                      Descartar y capturar de nuevo
                     </Button>
                   </div>
                 </div>
@@ -1242,7 +871,9 @@ export default function JefaEjecutivasManager() {
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                     <label style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>
-                      Capturar nueva firma autógrafa:
+                      {ejecutivaFirmaTarget.tieneFirmaRegistrada
+                        ? 'Capturar firma de reemplazo:'
+                        : 'Capturar nueva firma autógrafa:'}
                     </label>
                     <div style={{ display: 'flex', gap: '4px' }}>
                       <Button
@@ -1266,8 +897,14 @@ export default function JefaEjecutivasManager() {
 
                   {metodoFirmaEdicion === 'dibujar' ? (
                     <CanvasFirmaPad
-                      onFirmaCapturada={(base64) => setTempFirmaUrl(base64)}
-                      onLimpiar={() => setTempFirmaUrl('')}
+                      onFirmaCapturada={(base64) => {
+                        setTempFirmaUrl(base64);
+                        setErrorFirmaModal(null);
+                      }}
+                      onLimpiar={() => {
+                        setTempFirmaUrl('');
+                        setConfirmandoReemplazo(false);
+                      }}
                     />
                   ) : (
                     <div
@@ -1294,7 +931,7 @@ export default function JefaEjecutivasManager() {
                           startIcon={<SignatureIcon />}
                           sx={{ textTransform: 'none', fontWeight: 600, color: '#0284c7' }}
                         >
-                          Examinar Archivo de Firma
+                          Examinar Archivo de Firma (PNG / JPEG)
                         </Button>
                       </label>
                     </div>
@@ -1307,23 +944,31 @@ export default function JefaEjecutivasManager() {
         <DialogActions style={{ padding: '14px 18px' }}>
           <Button
             onClick={() => setModalFirmaOpen(false)}
+            disabled={guardandoFirma}
             sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600 }}
           >
             Cerrar
           </Button>
-          {!ejecutivaFirmaTarget?.firmaAutografaUrl && tempFirmaUrl && (
+          {tempFirmaUrl && (
             <Button
               variant="contained"
+              disabled={guardandoFirma}
               onClick={handleGuardarFirmaExistente}
               sx={{
-                backgroundColor: '#0284c7',
+                backgroundColor: confirmandoReemplazo ? '#d97706' : '#0284c7',
                 textTransform: 'none',
                 fontWeight: 700,
                 borderRadius: '8px',
-                '&:hover': { backgroundColor: '#0369a1' }
+                '&:hover': { backgroundColor: confirmandoReemplazo ? '#b45309' : '#0369a1' }
               }}
             >
-              Guardar Firma
+              {guardandoFirma
+                ? 'Guardando...'
+                : confirmandoReemplazo
+                  ? 'Confirmar Reemplazo de Firma'
+                  : ejecutivaFirmaTarget?.tieneFirmaRegistrada
+                    ? 'Reemplazar Firma'
+                    : 'Guardar Firma'}
             </Button>
           )}
         </DialogActions>
@@ -1337,8 +982,8 @@ export default function JefaEjecutivasManager() {
         onClose={() => !guardandoAsignacion && setModalAsignarLinea(false)}
         maxWidth="sm"
         fullWidth
-        PaperProps={{
-          style: { borderRadius: '12px', padding: '4px' }
+        slotProps={{
+          paper: { style: { borderRadius: '12px', padding: '4px' } }
         }}
       >
         <DialogTitle style={{ fontWeight: 800, color: '#0f172a', fontSize: '17px' }}>
@@ -1410,6 +1055,129 @@ export default function JefaEjecutivasManager() {
             }}
           >
             {guardandoAsignacion ? 'Guardando...' : 'Confirmar Asignación'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* MODAL: REVISIÓN CRUZADA (A QUIÉN REVISA CADA EJECUTIVA)                   */}
+      {/* ========================================================================= */}
+      <Dialog
+        open={modalRevisionOpen}
+        onClose={() => !guardandoRevision && setModalRevisionOpen(false)}
+        maxWidth="sm"
+        fullWidth
+        slotProps={{
+          paper: { style: { borderRadius: '12px', padding: '4px' } }
+        }}
+      >
+        <DialogTitle style={{ fontWeight: 800, color: '#0f172a', fontSize: '17px' }}>
+          Revisión Cruzada de Cotizaciones
+        </DialogTitle>
+        <DialogContent dividers>
+          {revisoraTarget && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                style={{
+                  backgroundColor: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '8px',
+                  padding: '12px 14px'
+                }}
+              >
+                <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 600 }}>EJECUTIVA REVISORA:</div>
+                <div style={{ fontSize: '15px', fontWeight: 800, color: '#0f172a' }}>
+                  {formatNombre(revisoraTarget)}
+                </div>
+                <div style={{ fontSize: '12.5px', color: '#475569' }}>
+                  {revisoraTarget.email}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                  ¿De qué compañeras revisará las cotizaciones?
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#64748b', marginBottom: '10px' }}>
+                  Una ejecutiva nunca puede revisar sus propias cotizaciones. Si no seleccionas a nadie, se quitan todas sus asignaciones.
+                </div>
+
+                {candidatasRevision.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '14px',
+                      borderRadius: '8px',
+                      border: '1px dashed #cbd5e1',
+                      color: '#64748b',
+                      fontSize: '12.5px',
+                      textAlign: 'center'
+                    }}
+                  >
+                    No hay otras ejecutivas activas para asignar.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {candidatasRevision.map((cand) => {
+                      const checked = revisadasSeleccionadas.includes(cand.id);
+                      return (
+                        <label
+                          key={cand.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '6px 10px',
+                            borderRadius: '8px',
+                            border: checked ? '1.5px solid #4338ca' : '1px solid #cbd5e1',
+                            backgroundColor: checked ? '#eef2ff' : '#ffffff',
+                            cursor: guardandoRevision ? 'default' : 'pointer'
+                          }}
+                        >
+                          <Checkbox
+                            size="small"
+                            checked={checked}
+                            disabled={guardandoRevision}
+                            onChange={() => toggleRevisada(cand.id)}
+                            sx={{ p: 0.25 }}
+                          />
+                          <div>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a' }}>
+                              {formatNombre(cand)}
+                            </div>
+                            {cand.email && (
+                              <div style={{ fontSize: '11px', color: '#64748b' }}>{cand.email}</div>
+                            )}
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+        <DialogActions style={{ padding: '14px 18px' }}>
+          <Button
+            onClick={() => setModalRevisionOpen(false)}
+            disabled={guardandoRevision}
+            sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600 }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleGuardarRevision}
+            disabled={guardandoRevision}
+            sx={{
+              backgroundColor: '#4338ca',
+              textTransform: 'none',
+              fontWeight: 700,
+              borderRadius: '8px',
+              '&:hover': { backgroundColor: '#3730a3' }
+            }}
+          >
+            {guardandoRevision ? 'Guardando...' : 'Guardar Revisión Cruzada'}
           </Button>
         </DialogActions>
       </Dialog>

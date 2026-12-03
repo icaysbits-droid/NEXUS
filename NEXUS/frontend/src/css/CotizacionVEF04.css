@@ -1,0 +1,632 @@
+/* ==========================================================================
+   ICAYS NEXUS — Plantilla Unificada de Cotización (Rápida + Oficial VEF-04)
+   Diseño Editorial Corporativo Moderno + Soporte Impresión/PDF (@media print)
+   ========================================================================== */
+
+.vef04-modal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px;
+  background: #0f2a4a;
+  color: #ffffff;
+  border-bottom: 1px solid #1e3a5f;
+}
+
+.vef04-modal-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vef04-modal-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vef04-preview-viewport {
+  background: #e2e8f0;
+  padding: 24px 16px 36px;
+  overflow-y: auto;
+  max-height: calc(92vh - 64px);
+}
+
+.vef04-print-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+
+.vef04-page {
+  width: 215.9mm;
+  min-height: 279.4mm;
+  max-width: 100%;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  border-radius: 6px;
+  padding: 14mm 15mm 13mm;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: 'Inter', 'Segoe UI', Roboto, Arial, sans-serif;
+  position: relative;
+}
+
+.vef04-page.vef04-page-rapida {
+  min-height: auto;
+}
+
+/* Encabezado Corporativo Unificado */
+.vef04-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 10px;
+  border-bottom: 2.5px solid #0f2a4a;
+  margin-bottom: 14px;
+}
+
+.vef04-brand-block {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vef04-logo-img {
+  height: 50px;
+  width: auto;
+  max-width: 98px;
+  object-fit: contain;
+  display: block;
+}
+
+.vef04-brand-name {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f2a4a;
+  letter-spacing: 0.4px;
+  line-height: 1.15;
+}
+
+.vef04-brand-sub {
+  font-size: 10px;
+  color: #475569;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.vef04-brand-contact {
+  font-size: 9.5px;
+  color: #64748b;
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+.vef04-sgc-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 195px;
+}
+
+.vef04-confidential-img {
+  height: 36px;
+  width: auto;
+  max-width: 150px;
+  object-fit: contain;
+  display: block;
+}
+
+.vef04-confidential-pill {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #991b1b;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.vef04-sgc-table {
+  border-collapse: collapse;
+  font-size: 9.5px;
+  width: 100%;
+  border: 1px solid #cbd5e1;
+}
+
+.vef04-sgc-table td {
+  padding: 3px 7px;
+  border: 1px solid #cbd5e1;
+}
+
+.vef04-sgc-label {
+  background: #f1f5f9;
+  color: #334155;
+  font-weight: 700;
+}
+
+.vef04-sgc-val {
+  color: #0f2a4a;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* Carátula Ejecutiva: Grid de 2 tarjetas */
+.vef04-hero-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.vef04-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0 0 10px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.vef04-card-accent {
+  background: linear-gradient(180deg, #f8fafc 0%, #f0f9ff 100%);
+  border-color: #bae6fd;
+}
+
+.vef04-card-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: #0f2a4a;
+  color: #ffffff;
+  padding: 7px 12px;
+  margin-bottom: 4px;
+}
+
+.vef04-kv-list {
+  display: flex;
+  flex-direction: column;
+  font-size: 10.5px;
+}
+
+.vef04-card .vef04-kv-list {
+  padding: 0 12px;
+}
+
+.vef04-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.vef04-kv-row:last-child {
+  border-bottom: none;
+}
+
+.vef04-kv-label {
+  color: #64748b;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.vef04-kv-value {
+  color: #0f172a;
+  font-weight: 600;
+  text-align: right;
+}
+
+.vef04-total-highlight {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #0f2a4a;
+  color: #ffffff;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+/* Acreditaciones EMA y Aprobaciones en 2 columnas */
+.vef04-accred-section {
+  margin-bottom: 14px;
+}
+
+.vef04-section-heading {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: #0f2a4a;
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vef04-accred-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vef04-accred-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.vef04-accred-code {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #0f2a4a;
+  font-family: monospace;
+}
+
+.vef04-accred-area {
+  font-size: 10px;
+  color: #475569;
+}
+
+.vef04-accred-pill {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.vef04-accred-pill.ema {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.vef04-accred-pill.aprobacion {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+}
+
+/* Bloque Operativo + LAF-124 */
+.vef04-ops-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.vef04-ops-item {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.vef04-ops-label {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  background: #0f2a4a;
+  color: #ffffff;
+  padding: 5px 9px;
+}
+
+.vef04-ops-value {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #0f172a;
+  padding: 6px 9px;
+}
+
+/* Firmas + LAF-124 */
+.vef04-signatures-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.vef04-signature-box {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+  background: #ffffff;
+}
+
+.vef04-signature-canvas-slot {
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #94a3b8;
+}
+
+.vef04-signature-img {
+  max-height: 48px;
+  max-width: 170px;
+  object-fit: contain;
+}
+
+.vef04-laf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  margin-top: 10px;
+}
+
+/* Tablas Técnicas / Económicas */
+.vef04-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5px;
+  margin-bottom: 12px;
+}
+
+.vef04-table thead th {
+  background: #0f2a4a;
+  color: #ffffff;
+  font-weight: 700;
+  text-align: left;
+  padding: 7px 9px;
+  font-size: 10px;
+}
+
+.vef04-table tbody td {
+  padding: 7px 9px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: top;
+}
+
+.vef04-subtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9.8px;
+  margin-bottom: 12px;
+  border: 1px solid #cbd5e1;
+}
+
+.vef04-subtable thead th {
+  background: #0f2a4a;
+  color: #ffffff;
+  font-weight: 700;
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 9.8px;
+}
+
+.vef04-subtable tbody td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+/* Totales alineados a la derecha */
+.vef04-totals-wrapper {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.vef04-totals-card {
+  width: 280px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  font-size: 10.5px;
+}
+
+.vef04-totals-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+}
+
+.vef04-totals-grand {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 7px;
+  margin-top: 5px;
+  border-top: 1.5px solid #0f2a4a;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f2a4a;
+}
+
+.vef04-amount-words {
+  margin-top: 5px;
+  font-size: 9.2px;
+  color: #475569;
+  text-align: right;
+  font-weight: 600;
+}
+
+/* Caja de Notas Operativas */
+.vef04-notes-box {
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #0284c7;
+  border-radius: 6px;
+  padding: 9px 12px;
+  background: #f8fafc;
+}
+
+.vef04-notes-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 9.8px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.vef04-notes-list li {
+  margin-bottom: 3px;
+}
+
+/* Bases Comerciales: Diseño editorial de 2 columnas */
+.vef04-clauses-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  font-size: 9.6px;
+  line-height: 1.46;
+  color: #334155;
+}
+
+.vef04-clause-block {
+  margin-bottom: 10px;
+}
+
+.vef04-clause-title {
+  font-size: 10.2px;
+  font-weight: 800;
+  color: #0f2a4a;
+  margin: 0 0 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.vef04-clause-block p {
+  margin: 0 0 5px;
+}
+
+.vef04-bank-card {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 8px;
+  padding: 0 0 8px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.vef04-bank-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  background: #0f2a4a;
+  color: #ffffff;
+  padding: 6px 12px;
+  margin-bottom: 4px;
+}
+
+.vef04-bank-card .vef04-kv-list {
+  padding: 0 12px;
+}
+
+.vef04-footer {
+  margin-top: 12px;
+  padding-top: 6px;
+  border-top: 1px solid #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  font-size: 8.8px;
+  color: #64748b;
+}
+
+/* Reglas de Impresión / PDF */
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 0;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  #root {
+    display: none !important;
+  }
+
+  .MuiBackdrop-root,
+  .vef04-no-print {
+    display: none !important;
+  }
+
+  .MuiDialog-root,
+  .MuiDialog-container,
+  .MuiDialog-paper,
+  .vef04-preview-viewport {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  .vef04-print-root,
+  .vef04-print-root * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .vef04-print-root {
+    position: static !important;
+    display: block !important;
+    background: #ffffff !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .vef04-page {
+    width: 215.9mm !important;
+    height: 279mm !important;
+    min-height: 279mm !important;
+    margin: 0 auto !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    box-sizing: border-box !important;
+  }
+
+  .vef04-page.vef04-page-rapida {
+    height: auto !important;
+    min-height: 260mm !important;
+  }
+
+  .vef04-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+}

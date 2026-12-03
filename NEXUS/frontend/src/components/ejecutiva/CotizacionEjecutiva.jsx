@@ -8,6 +8,8 @@ import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 import CotizacionDrawer from './CotizacionDrawer';
+import CotizacionPreviewModal from './CotizacionPreviewModal';
+import { guardarMetaVEF04, obtenerMetaVEF04 } from '../../utils/cotizacionVef04';
 import { useClientes } from '../../hooks/useClientes';
 import { useModelCot } from '../../hooks/useModelCot';
 import { useCotizaciones } from '../../hooks/useCotizaciones';
@@ -106,6 +108,12 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstatus, setFiltroEstatus] = useState('TODOS');
   const [openDrawer, setOpenDrawer] = useState(false);
+  const [cotizacionAFormalizar, setCotizacionAFormalizar] = useState(null);
+  const [modoDrawerInicial, setModoDrawerInicial] = useState('FORMAL_VEF04');
+
+  // Estado para Vista Previa / PDF VEF-04
+  const [previewCotizacion, setPreviewCotizacion] = useState(null);
+  const [previewMetaOverride, setPreviewMetaOverride] = useState(null);
 
   // Estado para el Modal de Confirmación de Eliminación
   const [cotizacionAEliminar, setCotizacionAEliminar] = useState(null);
@@ -128,7 +136,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
   const [enviadosWhatsAppMap, setEnviadosWhatsAppMap] = useState({});
 
   // Clientes y modelos desde la base de datos
-  const { clientes } = useClientes();
+  const { clientes, createCliente } = useClientes();
   const { modelCoti: catalogoModelos, loading: loadingModelos } = useModelCot();
 
   // Helpers para extraer valores de campos con compatibilidad
@@ -187,9 +195,16 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
    * Pre-flight Check y despacho vía Meta Cloud API
    * Requerimiento 2: Despacho de cotización por WhatsApp
    */
-  const handleEnviarCotizacionWhatsApp = async (cotizacion) => {
+  const handleEnviarCotizacionWhatsApp = async (cotizacion, telefonoOverride = null) => {
     const cliente = resolveClienteDeCotizacion(cotizacion);
-    const rawTelefono = cliente?.telefono || cliente?.telefonoContacto || '';
+    const metaLocal = obtenerMetaVEF04(cotizacion.id, cotizacion.folio);
+    const rawTelefono =
+      telefonoOverride ||
+      metaLocal?.prospectoRapido?.whatsapp ||
+      metaLocal?.datosFiscales?.telefono ||
+      cliente?.telefono ||
+      cliente?.telefonoContacto ||
+      '';
 
     // A.1: Validar que el cliente tenga teléfono registrado
     if (!rawTelefono || !rawTelefono.trim()) {
@@ -276,11 +291,76 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
     }
   };
 
+  const handleAbrirNuevaCotizacion = (modo = 'FORMAL_VEF04') => {
+    setCotizacionAFormalizar(null);
+    setModoDrawerInicial(modo);
+    setOpenDrawer(true);
+  };
+
+  const handleFormalizarAVef04 = (cotizacion) => {
+    setPreviewCotizacion(null);
+    setPreviewMetaOverride(null);
+    setCotizacionAFormalizar(cotizacion);
+    setModoDrawerInicial('FORMAL_VEF04');
+    setOpenDrawer(true);
+  };
+
   const handleCrearCotizacion = async (payload) => {
-    const nuevaCotizacion = await crearNuevaCotizacion(payload);
-    if (nuevaCotizacion) {
-      await handleEnviarCotizacionWhatsApp(nuevaCotizacion);
+    const {
+      _vef04Meta,
+      _prospectoNuevo,
+      _formalizarCotizacionId,
+      ...restPayload
+    } = payload;
+
+    let clienteIdFinal = restPayload.clienteId;
+
+    // Si es Modo Rápido con prospecto nuevo sin catálogo, crear cliente ligero PROSPECTO
+    if (!clienteIdFinal && _prospectoNuevo?.nombreEmpresa) {
+      const clavePros = `PROS-${Date.now().toString().slice(-5)}`;
+      const nuevoProspecto = await createCliente({
+        claveCliente: clavePros,
+        razonSocial: _prospectoNuevo.nombreEmpresa.trim(),
+        telefono: _prospectoNuevo.whatsapp?.trim() || '',
+        correo: _prospectoNuevo.correo?.trim() || '',
+        estatus: 'PROSPECTO'
+      });
+      clienteIdFinal = nuevoProspecto?.id;
     }
+
+    const cleanPayload = {
+      ...restPayload,
+      clienteId: clienteIdFinal
+    };
+
+    const resultado = _formalizarCotizacionId
+      ? await updateCotizacion(_formalizarCotizacionId, cleanPayload)
+      : await crearNuevaCotizacion(cleanPayload);
+
+    if (resultado) {
+      if (_vef04Meta) {
+        guardarMetaVEF04({
+          ..._vef04Meta,
+          cotizacionId: resultado.id,
+          folio: resultado.folio || _vef04Meta.folio
+        });
+      }
+
+      if (_formalizarCotizacionId) {
+        setWhatsappToast({
+          open: true,
+          severity: 'success',
+          message: `Cotización ${resultado.folio || ''} formalizada exitosamente a VEF-04.`
+        });
+      } else {
+        await handleEnviarCotizacionWhatsApp(
+          resultado,
+          _prospectoNuevo?.whatsapp || _vef04Meta?.datosFiscales?.telefono || null
+        );
+      }
+    }
+
+    return resultado;
   };
 
   // Extrae el valor actual editable de una celda según el campo
@@ -478,7 +558,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
               variant="contained"
               size="small"
               startIcon={<DocumentPlusIcon />}
-              onClick={() => setOpenDrawer(true)}
+              onClick={() => handleAbrirNuevaCotizacion('FORMAL_VEF04')}
               sx={{
                 textTransform: 'none',
                 fontWeight: 600,
@@ -580,17 +660,17 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
             <div className="core-table-wrap">
               <table className="core-table">
                 <colgroup>
-                  <col style={{ width: '105px' }} /> {/* Folio */}
-                  <col style={{ minWidth: '380px' }} /> {/* Cliente */}
-                  <col style={{ width: '150px' }} /> {/* Modelo Base */}
-                  <col style={{ width: '125px' }} /> {/* Matriz */}
-                  <col style={{ width: '140px' }} /> {/* Subtotal (Neto) */}
-                  <col style={{ width: '125px' }} /> {/* IVA (16%) */}
-                  <col style={{ width: '150px' }} /> {/* Monto Total (MXN) */}
-                  <col style={{ width: '135px' }} /> {/* Emisión */}
-                  <col style={{ width: '135px' }} /> {/* Vigencia */}
-                  <col style={{ width: '125px' }} /> {/* Estatus */}
-                  <col style={{ minWidth: '240px' }} /> {/* Acciones */}
+                  <col style={{ width: '105px' }} />
+                  <col style={{ minWidth: '380px' }} />
+                  <col style={{ width: '150px' }} />
+                  <col style={{ width: '125px' }} />
+                  <col style={{ width: '140px' }} />
+                  <col style={{ width: '125px' }} />
+                  <col style={{ width: '150px' }} />
+                  <col style={{ width: '135px' }} />
+                  <col style={{ width: '135px' }} />
+                  <col style={{ width: '125px' }} />
+                  <col style={{ minWidth: '240px' }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -717,8 +797,8 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                             )}
                           </td>
                           <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                              {/* Botón / Estado interactivo WhatsApp */}
+                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                              {/* Botón / Estado interactivo WhatsApp (solo icono) */}
                               {(() => {
                                 const infoEnviado = enviadosWhatsAppMap[c.id] || (c.whatsappEnviado ? {
                                   fecha: c.whatsappFechaEnvio ? new Date(c.whatsappFechaEnvio).toLocaleDateString('es-MX') : 'recientemente',
@@ -730,26 +810,24 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                                 if (isEnviado) {
                                   return (
                                     <Tooltip
-                                      title={`Enviado el ${infoEnviado.fecha} vía ${infoEnviado.aliasLinea}`}
+                                      title={`WhatsApp enviado el ${infoEnviado.fecha} vía ${infoEnviado.aliasLinea}`}
                                       arrow
                                     >
                                       <span
                                         style={{
                                           display: 'inline-flex',
                                           alignItems: 'center',
-                                          gap: '4px',
+                                          justifyContent: 'center',
+                                          width: '28px',
+                                          height: '28px',
+                                          borderRadius: '50%',
                                           backgroundColor: '#dcfce7',
                                           color: '#15803d',
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          padding: '3px 8px',
-                                          borderRadius: '999px',
                                           border: '1px solid #bbf7d0',
                                           cursor: 'default'
                                         }}
                                       >
-                                        <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#16a34a' }} />
-                                        WhatsApp Enviado
+                                        <WhatsAppTableIcon />
                                       </span>
                                     </Tooltip>
                                   );
@@ -757,56 +835,54 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
 
                                 if (isEnviando) {
                                   return (
-                                    <Button
-                                      size="small"
-                                      disabled
-                                      startIcon={<CircularProgress size={12} color="inherit" />}
-                                      sx={{
-                                        fontSize: '11px',
-                                        textTransform: 'none',
-                                        fontWeight: 700,
-                                        color: '#047857',
-                                        backgroundColor: '#ecfdf5',
-                                        borderRadius: '6px',
-                                        padding: '2px 8px',
-                                        minWidth: 'auto'
-                                      }}
-                                    >
-                                      Enviando a Meta...
-                                    </Button>
+                                    <Tooltip title="Enviando a Meta..." arrow>
+                                      <span>
+                                        <IconButton
+                                          size="small"
+                                          disabled
+                                          sx={{
+                                            width: 28,
+                                            height: 28,
+                                            color: '#047857',
+                                            backgroundColor: '#ecfdf5'
+                                          }}
+                                        >
+                                          <CircularProgress size={14} color="inherit" />
+                                        </IconButton>
+                                      </span>
+                                    </Tooltip>
                                   );
                                 }
 
                                 return (
                                   <Tooltip title="Enviar cotización a WhatsApp del cliente" arrow>
-                                    <Button
+                                    <IconButton
                                       size="small"
                                       onClick={() => handleEnviarCotizacionWhatsApp(c)}
-                                      startIcon={<WhatsAppTableIcon />}
                                       sx={{
-                                        fontSize: '11px',
-                                        textTransform: 'none',
-                                        fontWeight: 700,
+                                        width: 28,
+                                        height: 28,
                                         color: '#ffffff',
                                         backgroundColor: '#25D366',
-                                        borderRadius: '6px',
-                                        padding: '3px 8px',
-                                        minWidth: 'auto',
                                         boxShadow: '0 1px 2px rgba(37,211,102,0.3)',
                                         '&:hover': {
                                           backgroundColor: '#1eb855'
                                         }
                                       }}
                                     >
-                                      Enviar a WhatsApp
-                                    </Button>
+                                      <WhatsAppTableIcon />
+                                    </IconButton>
                                   </Tooltip>
                                 );
                               })()}
 
-                              <Tooltip title="Descargar cotización" arrow>
+                              <Tooltip title="Vista Previa / PDF VEF-04" arrow>
                                 <IconButton
                                   size="small"
+                                  onClick={() => {
+                                    setPreviewMetaOverride(null);
+                                    setPreviewCotizacion(c);
+                                  }}
                                   sx={{
                                     color: '#64748b',
                                     '&:hover': { color: '#0284c7', backgroundColor: '#f0f9ff' }
@@ -815,17 +891,21 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                                   <DownloadIcon />
                                 </IconButton>
                               </Tooltip>
-                              <Tooltip title="Generar enlace" arrow>
-                                <IconButton
-                                  size="small"
-                                  sx={{
-                                    color: '#64748b',
-                                    '&:hover': { color: '#0284c7', backgroundColor: '#f0f9ff' }
-                                  }}
-                                >
-                                  <LinkIcon />
-                                </IconButton>
-                              </Tooltip>
+                              {obtenerMetaVEF04(c.id, c.folio)?.tipoEmision === 'RAPIDA' && (
+                                <Tooltip title="Formalizar cotización rápida a formato oficial VEF-04" arrow>
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => handleFormalizarAVef04(c)}
+                                    sx={{
+                                      color: '#d97706',
+                                      backgroundColor: '#fef3c7',
+                                      '&:hover': { backgroundColor: '#fde68a', color: '#b45309' }
+                                    }}
+                                  >
+                                    <DocumentPlusIcon />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
                               <Tooltip title="Eliminar cotización" arrow>
                                 <IconButton
                                   size="small"
@@ -922,10 +1002,13 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         )}
       </main>
 
-      {/* Panel Lateral Drawer para Crear Cotización */}
+      {/* Panel Lateral Drawer para Crear / Formalizar Cotización */}
       <CotizacionDrawer
         open={openDrawer}
-        onClose={() => setOpenDrawer(false)}
+        onClose={() => {
+          setOpenDrawer(false);
+          setCotizacionAFormalizar(null);
+        }}
         onSave={handleCrearCotizacion}
         clientes={clientes}
         catalogoModelos={catalogoModelos}
@@ -933,6 +1016,28 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         siguienteFolio={siguienteFolio}
         user={user}
         totalCotizaciones={cotizaciones.length}
+        cotizacionInicial={cotizacionAFormalizar}
+        modoInicial={modoDrawerInicial}
+        onAbrirVistaPrevia={(borrador, meta) => {
+          setPreviewMetaOverride(meta || null);
+          setPreviewCotizacion(borrador);
+        }}
+      />
+
+      {/* Modal de Vista Previa / Impresión PDF VEF-04 y Modo Rápido */}
+      <CotizacionPreviewModal
+        open={Boolean(previewCotizacion)}
+        onClose={() => {
+          setPreviewCotizacion(null);
+          setPreviewMetaOverride(null);
+        }}
+        cotizacion={previewCotizacion}
+        clientes={clientes}
+        catalogoModelos={catalogoModelos}
+        user={user}
+        metaOverride={previewMetaOverride}
+        onFormalizarVEF04={(cot) => handleFormalizarAVef04(cot)}
+        onEnviarWhatsApp={(cot, telOverride) => handleEnviarCotizacionWhatsApp(cot, telOverride)}
       />
 
       {/* Notificación del envío automático de WhatsApp */}

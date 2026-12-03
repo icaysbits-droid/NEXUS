@@ -17,7 +17,7 @@ import '../../css/Cotizaciones.css';
  * Shell principal para el rol JEFA_VENTAS (Dirección Comercial).
  * Centraliza el resumen ejecutivo, autorización Firma 2 de cotizaciones y cartera global.
  */
-export default function JefaVentasShell({ user, onLogout }) {
+export default function JefaVentasShell({ user, onLogout, onUserUpdated }) {
   const [activeTab, setActiveTab] = useState('resumen');
 
   const cotizacionesState = useCotizaciones();
@@ -38,6 +38,7 @@ export default function JefaVentasShell({ user, onLogout }) {
         setActiveTab={setActiveTab}
         user={user}
         onLogout={onLogout}
+        onUserUpdated={onUserUpdated}
         pendientesCount={pendientesCount}
       />
 

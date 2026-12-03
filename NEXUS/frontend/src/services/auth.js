@@ -1,3 +1,5 @@
+import { purgarCacheFirmasLocal } from './firmaService';
+
 /**
  * auth.js - Utilidades para decodificación, validación y persistencia de JWT en ICAYS NEXUS
  */
@@ -98,4 +100,5 @@ export function getActiveSession() {
 export function clearAuthSession() {
   localStorage.removeItem('nexus_token');
   localStorage.removeItem('nexus_user');
+  purgarCacheFirmasLocal();
 }

@@ -252,25 +252,25 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
         <div className="clientes-tabla-scroll">
             <table>
               <colgroup>
-                <col style={{ width: '105px' }} /> {/* Clave Cliente */}
-                <col style={{ width: '420px' }} /> {/* Razón Social */}
-                <col style={{ width: '145px' }} /> {/* RFC */}
-                <col style={{ width: '280px' }} /> {/* Régimen Fiscal */}
-                <col style={{ width: '195px' }} /> {/* CURP */}
-                <col style={{ width: '150px' }} /> {/* Tipo Empresa */}
-                <col style={{ width: '115px' }} /> {/* Estatus */}
-                <col style={{ width: '135px' }} /> {/* Saldo */}
-                <col style={{ width: '135px' }} /> {/* Teléfono */}
-                <col style={{ width: '220px' }} /> {/* Página Web */}
-                <col style={{ width: '240px' }} /> {/* Calle */}
-                <col style={{ width: '95px' }} />  {/* Núm. Ext */}
-                <col style={{ width: '95px' }} />  {/* Núm. Int */}
-                <col style={{ width: '210px' }} /> {/* Colonia */}
-                <col style={{ width: '90px' }} />  {/* C.P. */}
-                <col style={{ width: '200px' }} /> {/* Municipio / Población */}
-                <col style={{ width: '160px' }} /> {/* Estado */}
-                <col style={{ width: '100px' }} /> {/* País */}
-                <col style={{ width: '120px' }} /> {/* Acciones */}
+                <col style={{ width: '105px' }} />
+                <col style={{ width: '420px' }} />
+                <col style={{ width: '145px' }} />
+                <col style={{ width: '280px' }} />
+                <col style={{ width: '195px' }} />
+                <col style={{ width: '150px' }} />
+                <col style={{ width: '115px' }} />
+                <col style={{ width: '135px' }} />
+                <col style={{ width: '135px' }} />
+                <col style={{ width: '220px' }} />
+                <col style={{ width: '240px' }} />
+                <col style={{ width: '95px' }} />
+                <col style={{ width: '95px' }} />
+                <col style={{ width: '210px' }} />
+                <col style={{ width: '90px' }} />
+                <col style={{ width: '200px' }} />
+                <col style={{ width: '160px' }} />
+                <col style={{ width: '100px' }} />
+                <col style={{ width: '120px' }} />
               </colgroup>
               <thead>
                 <tr>

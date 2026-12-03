@@ -1,4 +1,9 @@
 import { getClienteNombre, getNombreUsuario, parseMonto } from './kpisComerciales';
+import {
+  exportarExcelTrazabilidad,
+  exportarCsvTrazabilidad,
+  imprimirPdfTrazabilidad
+} from '../services/reporteTrazabilidadExport';
 
 /**
  * Módulo independiente para la entrega mensual de reportes de la Jefa de Ventas.
@@ -25,7 +30,11 @@ const descargarBlob = (blob, fileName) => {
 /**
  * 1. Exportación a Excel (.xlsx) con 2 pestañas formateadas usando ExcelJS.
  */
-export async function exportarReporteExcel({ periodoLabel, stats }) {
+export async function exportarReporteExcel({ periodoLabel, stats, reporte }) {
+  if (reporte) {
+    await exportarExcelTrazabilidad({ periodoLabel, stats, reporte });
+    return;
+  }
   const ExcelJSModule = await import('exceljs');
   const ExcelJS = ExcelJSModule.default || ExcelJSModule;
 
@@ -185,7 +194,11 @@ export async function exportarReporteExcel({ periodoLabel, stats }) {
 /**
  * 2. Exportación rápida a CSV con BOM UTF-8 (compatible con acentos en Excel).
  */
-export function exportarReporteCsv({ periodoLabel, stats }) {
+export function exportarReporteCsv({ periodoLabel, stats, reporte }) {
+  if (reporte) {
+    exportarCsvTrazabilidad({ periodoLabel, reporte });
+    return;
+  }
   const encabezados = [
     'Folio',
     'Fecha Emisión',
@@ -235,7 +248,11 @@ export function exportarReporteCsv({ periodoLabel, stats }) {
 /**
  * 3. Vista Ejecutiva Imprimible / Guardar como PDF.
  */
-export function imprimirReportePdf({ periodoLabel, stats, usuarioNombre = 'Dirección Comercial' }) {
+export function imprimirReportePdf({ periodoLabel, stats, reporte, usuarioNombre = 'Dirección Comercial' }) {
+  if (reporte) {
+    imprimirPdfTrazabilidad({ periodoLabel, stats, reporte });
+    return;
+  }
   const escapeHtml = (v) =>
     String(v ?? '')
       .replace(/&/g, '&amp;')

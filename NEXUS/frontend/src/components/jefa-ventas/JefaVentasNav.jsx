@@ -8,7 +8,10 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogActions from '@mui/material/DialogActions';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
 import nexusIcon from '../../assets/iconos/nexus_icon.png';
+import MiFirmaDialog from '../comun/MiFirmaDialog';
 import '../../css/EjecutivaDashboard.css';
 
 function DashboardIcon(props) {
@@ -104,6 +107,14 @@ function ChevronRightIcon(props) {
   );
 }
 
+function SignatureNavIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+    </SvgIcon>
+  );
+}
+
 /**
  * Barra lateral de navegación exclusiva para el perfil Jefa de Ventas.
  */
@@ -112,9 +123,12 @@ export default function JefaVentasNav({
   setActiveTab,
   user,
   onLogout,
+  onUserUpdated,
   pendientesCount = 0
 }) {
   const [openLogoutDialog, setOpenLogoutDialog] = useState(false);
+  const [openMiFirmaDialog, setOpenMiFirmaDialog] = useState(false);
+  const [toastFirma, setToastFirma] = useState({ open: false, message: '' });
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem('nexus_nav_collapsed') === 'true'
   );
@@ -264,6 +278,35 @@ export default function JefaVentasNav({
                 {!collapsed && <span>Canales WhatsApp</span>}
               </button>
             </Tooltip>
+
+            <Tooltip
+              title={user?.tieneFirmaRegistrada ? 'Mi firma (Registrada)' : 'Mi firma (Pendiente de registrar)'}
+              placement="right"
+              arrow
+              disableHoverListener={!collapsed}
+            >
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => setOpenMiFirmaDialog(true)}
+                style={{ justifyContent: collapsed ? 'center' : 'space-between' }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span className="nav-icon"><SignatureNavIcon /></span>
+                  {!collapsed && <span>Mi firma</span>}
+                </span>
+                {!collapsed && (
+                  <span
+                    style={{
+                      width: '8px',
+                      height: '8px',
+                      borderRadius: '50%',
+                      backgroundColor: user?.tieneFirmaRegistrada ? '#22c55e' : '#f59e0b'
+                    }}
+                  />
+                )}
+              </button>
+            </Tooltip>
           </nav>
         </div>
 
@@ -301,11 +344,13 @@ export default function JefaVentasNav({
         onClose={() => setOpenLogoutDialog(false)}
         maxWidth="xs"
         fullWidth
-        PaperProps={{
-          sx: {
-            borderRadius: '18px',
-            padding: '8px 4px',
-            boxShadow: '0 20px 40px -15px rgba(15, 23, 42, 0.25)'
+        slotProps={{
+          paper: {
+            sx: {
+              borderRadius: '18px',
+              padding: '8px 4px',
+              boxShadow: '0 20px 40px -15px rgba(15, 23, 42, 0.25)'
+            }
           }
         }}
       >
@@ -349,6 +394,37 @@ export default function JefaVentasNav({
           </Button>
         </DialogActions>
       </Dialog>
+
+      <MiFirmaDialog
+        open={openMiFirmaDialog}
+        onClose={() => setOpenMiFirmaDialog(false)}
+        user={user}
+        onFirmaActualizada={(registrada) => {
+          if (onUserUpdated) {
+            onUserUpdated({ tieneFirmaRegistrada: registrada });
+          }
+          setToastFirma({
+            open: true,
+            message: 'Tu firma autógrafa (Firma 2) se guardó correctamente en el servidor.'
+          });
+        }}
+      />
+
+      <Snackbar
+        open={toastFirma.open}
+        autoHideDuration={4500}
+        onClose={() => setToastFirma((prev) => ({ ...prev, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert
+          onClose={() => setToastFirma((prev) => ({ ...prev, open: false }))}
+          severity="success"
+          variant="filled"
+          sx={{ width: '100%' }}
+        >
+          {toastFirma.message}
+        </Alert>
+      </Snackbar>
     </>
   );
 }

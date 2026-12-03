@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import EjecutivaNav from './EjecutivaNav';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -337,15 +337,15 @@ export default function ModelosEjecutiva({ user, onLogout, activeTab = 'modelos'
             <div className="core-table-wrap">
               <table className="core-table">
                 <colgroup>
-                  <col style={{ width: '125px' }} /> {/* Folio Modelo */}
-                  <col style={{ width: '135px' }} /> {/* Matriz */}
-                  <col style={{ width: '220px' }} /> {/* Norma Oficial */}
-                  <col style={{ width: '210px' }} /> {/* Modalidad */}
-                  <col style={{ minWidth: '440px' }} /> {/* Descripción del Paquete Analítico */}
-                  <col style={{ width: '150px' }} /> {/* Precio Base (MXN) */}
-                  <col style={{ width: '100px' }} /> {/* Vigencia */}
-                  <col style={{ width: '110px' }} /> {/* Estatus */}
-                  <col style={{ width: '85px' }} />  {/* Acciones */}
+                  <col style={{ width: '125px' }} />
+                  <col style={{ width: '135px' }} />
+                  <col style={{ width: '220px' }} />
+                  <col style={{ width: '210px' }} />
+                  <col style={{ minWidth: '440px' }} />
+                  <col style={{ width: '150px' }} />
+                  <col style={{ width: '100px' }} />
+                  <col style={{ width: '110px' }} />
+                  <col style={{ width: '85px' }} />
                 </colgroup>
                 <thead>
                   <tr>
