@@ -234,13 +234,14 @@ export default function AltaDrawer({ open, onClose, canales = [], onRegistrada }
 
           <div className="form-row full-width">
             <TextField
-              label="Teléfono de contacto (10 dígitos)"
+              label="Teléfono de contacto comercial (10 dígitos)"
               placeholder="Ej. 4421234567"
               value={form.telefonoContacto}
               onChange={actualizar('telefonoContacto')}
               disabled={guardando}
               size="small"
               className="drawer-textfield"
+              helperText="Para contacto y seguimiento con clientes. Puede ser su WhatsApp Business del celular; no se desvincula ni se usa para enviar cotizaciones."
               slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 14 } }}
             />
           </div>
@@ -289,6 +290,10 @@ export default function AltaDrawer({ open, onClose, canales = [], onRegistrada }
           <div className="section-header">
             <span className="section-icon"><ChatIcon /></span>
             <h3 className="section-title">3. Línea Oficial de WhatsApp</h3>
+          </div>
+          <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '-4px' }}>
+            Opcional. Si no le asignas una línea, sus cotizaciones se envían con PDF desde la
+            <strong> Línea Institucional</strong> que configura TI.
           </div>
 
           <TextField

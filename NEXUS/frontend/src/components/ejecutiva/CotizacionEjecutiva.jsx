@@ -9,11 +9,14 @@ import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 import CotizacionDrawer from './CotizacionDrawer';
 import CotizacionPreviewModal from './CotizacionPreviewModal';
+import ConfirmarInvalidacionDialog from '../comun/ConfirmarInvalidacionDialog';
+import { requiereAvisoInvalidacion } from '../../services/cotizacionReglasService';
 import { guardarMetaVEF04, obtenerMetaVEF04 } from '../../utils/cotizacionVef04';
 import { useClientes } from '../../hooks/useClientes';
 import { useModelCot } from '../../hooks/useModelCot';
 import { useCotizaciones } from '../../hooks/useCotizaciones';
-import { whatsappService, enviarCotizacionWhatsApp } from '../../services/whatsappService';
+import { whatsappService } from '../../services/whatsappService';
+import { generarPdfCotizacionParaEnvio } from '../../services/cotizacionPdfService';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
 import '../../css/ListaGeneral.css';
@@ -114,6 +117,11 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
   // Estado para Vista Previa / PDF VEF-04
   const [previewCotizacion, setPreviewCotizacion] = useState(null);
   const [previewMetaOverride, setPreviewMetaOverride] = useState(null);
+  const [previewModoBorrador, setPreviewModoBorrador] = useState(false);
+
+  // Estado para confirmación de invalidación de autorización / revisión
+  const [confirmInvalidacion, setConfirmInvalidacion] = useState(null);
+  const [guardandoInvalidacion, setGuardandoInvalidacion] = useState(false);
 
   // Estado para el Modal de Confirmación de Eliminación
   const [cotizacionAEliminar, setCotizacionAEliminar] = useState(null);
@@ -229,26 +237,18 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       return;
     }
 
-    // A.4: Prefijo nacional +52
-    const telConPrefijo = telLimpio.startsWith('52') ? telLimpio : `52${telLimpio}`;
-    const telNacionalFormat = `+52 ${telConPrefijo.slice(-10)}`;
-
     setEnviandoWhatsAppId(cotizacion.id);
 
     try {
-      let res = null;
-      try {
-        res = await whatsappService.enviarCotizacion(cotizacion.id);
-      } catch (backendEndpointErr) {
-        console.warn('Fallback a enviarCotizacionWhatsApp template:', backendEndpointErr.message);
-        res = await enviarCotizacionWhatsApp({
-          telefonoDestino: telConPrefijo,
-          clienteNombre: getClienteNombre(cotizacion),
-          folioCotizacion: cotizacion.folio || 'N/A',
-          montoTotal: `$${parseMonto(cotizacion.montoTotal).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN`,
-          ejecutivaNombre: `${user?.nombre || 'Ejecutiva'} ${user?.apellido || ''}`.trim()
-        });
-      }
+      // B.1: PDF real de la cotización en memoria (firmas pedidas justo antes y descartadas al terminar)
+      const { blob, filename } = await generarPdfCotizacionParaEnvio(cotizacion, {
+        clientes,
+        catalogoModelos,
+        user
+      });
+
+      // B.2: El backend toma teléfono, folio, monto y ejecutiva de la base de datos; aquí solo viaja el PDF
+      const res = await whatsappService.enviarCotizacion(cotizacion.id, blob, filename);
 
       const fechaActual = new Date().toLocaleDateString('es-MX', {
         day: '2-digit',
@@ -266,25 +266,25 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         }
       }));
 
-      // C) Feedback de éxito:
-      // ✅ "Cotización COT-XXXX enviada exitosamente a +52 {teléfono} mediante la línea {aliasLinea}."
+      // C) Feedback de éxito con el mensaje real del backend
+      const mensajeBackend = (res?.mensaje || 'Cotización enviada por WhatsApp').replace(/\.$/, '');
       setWhatsappToast({
         open: true,
         severity: 'success',
-        message: `Cotización ${cotizacion.folio || 'COT'} enviada exitosamente a ${telNacionalFormat} mediante la línea ${aliasLinea}.`
+        message: `${cotizacion.folio || 'Cotización'}: ${mensajeBackend} con su PDF, mediante la línea ${aliasLinea}.`
       });
 
       if (loadCotizaciones) {
         loadCotizaciones().catch(() => {});
       }
     } catch (err) {
-      console.error('Error al despachar por WhatsApp:', err);
-      // C) Feedback de error:
-      // ⚠️ "No se pudo entregar el mensaje por WhatsApp: El número no está activo en WhatsApp o Meta rechazó la entrega. Por favor comparta la cotización por correo."
+      // 401: el aviso global de sesión expirada ya regresa al login (F9)
+      if (err?.status === 401) return;
+      // C) Feedback de error con el mensaje real (backend, Meta o generación del PDF)
       setWhatsappToast({
         open: true,
         severity: 'warning',
-        message: 'No se pudo entregar el mensaje por WhatsApp: El número no está activo en WhatsApp o Meta rechazó la entrega. Por favor comparta la cotización por correo.'
+        message: `No se pudo enviar la cotización por WhatsApp: ${err?.message || 'error desconocido.'}`
       });
     } finally {
       setEnviandoWhatsAppId(null);
@@ -333,6 +333,26 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       clienteId: clienteIdFinal
     };
 
+    if (_formalizarCotizacionId) {
+      const cotActual = cotizaciones.find(
+        (item) => String(item.id) === String(_formalizarCotizacionId)
+      );
+      const aviso = requiereAvisoInvalidacion(cotActual, cleanPayload);
+      if (aviso.requiereConfirmacion) {
+        const confirmado = await new Promise((resolve) => {
+          setConfirmInvalidacion({
+            aviso,
+            onConfirm: () => resolve(true),
+            onCancel: () => resolve(false)
+          });
+        });
+        setConfirmInvalidacion(null);
+        if (!confirmado) {
+          throw new Error('Operación cancelada para conservar la autorización vigente.');
+        }
+      }
+    }
+
     const resultado = _formalizarCotizacionId
       ? await updateCotizacion(_formalizarCotizacionId, cleanPayload)
       : await crearNuevaCotizacion(cleanPayload);
@@ -347,10 +367,15 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       }
 
       if (_formalizarCotizacionId) {
+        const cotActual = cotizaciones.find(
+          (item) => String(item.id) === String(_formalizarCotizacionId)
+        );
         setWhatsappToast({
           open: true,
           severity: 'success',
-          message: `Cotización ${resultado.folio || ''} formalizada exitosamente a VEF-04.`
+          message: cotActual?.autorizadaPor
+            ? 'La cotización regresó a PENDIENTE.'
+            : `Cotización ${resultado.folio || ''} formalizada exitosamente a VEF-04.`
         });
       } else {
         await handleEnviarCotizacionWhatsApp(
@@ -434,21 +459,59 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       return;
     }
 
-    savingCellRef.current = true;
-    try {
-      await updateCotizacion(id, { [field]: val });
-    } catch (err) {
-      console.error('Error al actualizar cotización:', err);
-      alert('Error al guardar cambio: ' + (err.message || 'Error en el servidor'));
-    } finally {
-      savingCellRef.current = false;
+    const cotActual = cotizaciones.find((item) => item.id === id);
+    const aviso = requiereAvisoInvalidacion(cotActual, { [field]: val });
+
+    const ejecutarGuardado = async () => {
+      savingCellRef.current = true;
+      try {
+        await updateCotizacion(id, { [field]: val });
+        if (aviso.nivel === 'autorizacion') {
+          setWhatsappToast({
+            open: true,
+            severity: 'info',
+            message: 'La cotización regresó a PENDIENTE.'
+          });
+        }
+      } catch (err) {
+        console.error('Error al actualizar cotización:', err);
+        setWhatsappToast({
+          open: true,
+          severity: 'error',
+          message: err.message || 'Error al guardar cambio en el servidor'
+        });
+      } finally {
+        savingCellRef.current = false;
+        setEditingCell({ id: null, field: null });
+      }
+    };
+
+    if (aviso.requiereConfirmacion) {
       setEditingCell({ id: null, field: null });
+      setConfirmInvalidacion({
+        aviso,
+        onConfirm: async () => {
+          setGuardandoInvalidacion(true);
+          try {
+            await ejecutarGuardado();
+          } finally {
+            setGuardandoInvalidacion(false);
+            setConfirmInvalidacion(null);
+          }
+        },
+        onCancel: () => {
+          setConfirmInvalidacion(null);
+        }
+      });
+      return;
     }
+
+    await ejecutarGuardado();
   };
 
   const STATIC_SELECT_OPTIONS = {
     matriz: ['AGUAS', 'EMISIONES', 'LABORALES', 'ALIMENTOS'],
-    estatus: ['PENDIENTE', 'APROBADA', 'BORRADOR', 'VENCIDA', 'RECHAZADA']
+    estatus: ['BORRADOR', 'PENDIENTE', 'VENCIDA']
   };
 
   const renderEditableCell = (c, field, displayContent, title = 'Doble clic para editar') => {
@@ -501,9 +564,21 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       }
 
       if (STATIC_SELECT_OPTIONS[field]) {
+        const opciones = STATIC_SELECT_OPTIONS[field];
+        const estatusActual = field === 'estatus' ? String(c.estatus || '').toUpperCase() : '';
+        const mostrarActualSoloLectura =
+          field === 'estatus' &&
+          estatusActual &&
+          !opciones.includes(estatusActual);
+
         return (
           <select {...commonHandlers} className="inline-cell-select">
-            {STATIC_SELECT_OPTIONS[field].map((opt) => (
+            {mostrarActualSoloLectura && (
+              <option value={estatusActual} disabled>
+                {estatusActual} (Solo lectura)
+              </option>
+            )}
+            {opciones.map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
               </option>
@@ -881,6 +956,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                                   size="small"
                                   onClick={() => {
                                     setPreviewMetaOverride(null);
+                                    setPreviewModoBorrador(false);
                                     setPreviewCotizacion(c);
                                   }}
                                   sx={{
@@ -1020,6 +1096,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         modoInicial={modoDrawerInicial}
         onAbrirVistaPrevia={(borrador, meta) => {
           setPreviewMetaOverride(meta || null);
+          setPreviewModoBorrador(true);
           setPreviewCotizacion(borrador);
         }}
       />
@@ -1030,14 +1107,26 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         onClose={() => {
           setPreviewCotizacion(null);
           setPreviewMetaOverride(null);
+          setPreviewModoBorrador(false);
         }}
         cotizacion={previewCotizacion}
         clientes={clientes}
         catalogoModelos={catalogoModelos}
         user={user}
         metaOverride={previewMetaOverride}
+        modoVistaPreviaBorrador={previewModoBorrador}
         onFormalizarVEF04={(cot) => handleFormalizarAVef04(cot)}
         onEnviarWhatsApp={(cot, telOverride) => handleEnviarCotizacionWhatsApp(cot, telOverride)}
+      />
+
+      <ConfirmarInvalidacionDialog
+        open={Boolean(confirmInvalidacion)}
+        titulo={confirmInvalidacion?.aviso?.titulo}
+        mensaje={confirmInvalidacion?.aviso?.mensaje}
+        detalle={confirmInvalidacion?.aviso?.detalle}
+        loading={guardandoInvalidacion}
+        onCancel={() => confirmInvalidacion?.onCancel?.()}
+        onConfirm={() => confirmInvalidacion?.onConfirm?.()}
       />
 
       {/* Notificación del envío automático de WhatsApp */}

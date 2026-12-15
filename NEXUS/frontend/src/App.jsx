@@ -6,27 +6,47 @@ import ListaGeneralEjecutiva from './components/ejecutiva/ListaGeneralEjecutiva.
 import CotizacionEjecutiva from './components/ejecutiva/CotizacionEjecutiva.jsx';
 import GenerarSsEjecutiva from './components/ejecutiva/GenerarSsEjecutiva.jsx';
 import SupervisionEjecutiva from './components/ejecutiva/SupervisionEjecutiva';
+import SeguimientoCrm from './components/ejecutiva/SeguimientoCrm.jsx';
 import ModelosEjecutiva from './components/ejecutiva/ModelosEjecutiva.jsx';
+import GuiaTecnicaComercial from './components/ejecutiva/GuiaTecnicaComercial.jsx';
 import CoreControlShell from './components/core-control/CoreControlShell.jsx';
 import JefaVentasShell from './components/jefa-ventas/JefaVentasShell.jsx';
 import { getActiveSession, clearAuthSession, parseJwt } from './services/auth.js';
 import { purgarCacheFirmasLocal } from './services/firmaService';
+import { SESION_EXPIRADA_EVENT, MENSAJE_SESION_EXPIRADA_DEFAULT } from './services/sesionService';
+import { reiniciarBandejaSupervision } from './services/supervisionBandejaService';
 
 function App() {
   const [session, setSession] = useState({ token: null, user: null });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('clientes');
+  const [expiredNotice, setExpiredNotice] = useState('');
 
-  // Al cargar la app, purgamos cualquier caché local heredado de firmas y validamos el token vigente
+  // Al cargar la app, purgamos cualquier caché local heredado de firmas, escuchamos expiración y validamos el token vigente
   useEffect(() => {
+    const handleSesionExpirada = (event) => {
+      clearAuthSession();
+      reiniciarBandejaSupervision();
+      setSession({ token: null, user: null });
+      setExpiredNotice(event?.detail?.mensaje || MENSAJE_SESION_EXPIRADA_DEFAULT);
+    };
+
+    window.addEventListener(SESION_EXPIRADA_EVENT, handleSesionExpirada);
     purgarCacheFirmasLocal();
     const currentSession = getActiveSession();
     setSession(currentSession);
     setLoading(false);
+
+    return () => {
+      window.removeEventListener(SESION_EXPIRADA_EVENT, handleSesionExpirada);
+    };
   }, []);
 
   // Callback cuando el login fue exitoso en AuthForm
   const handleLoginSuccess = (userData, jwtToken) => {
+    // Un nuevo usuario (posiblemente con otro rol) no hereda la bandeja de Supervisión anterior
+    reiniciarBandejaSupervision();
+    setExpiredNotice('');
     setSession({ token: jwtToken, user: userData });
   };
 
@@ -41,6 +61,7 @@ function App() {
   // Cierre de sesión (Logout)
   const handleLogout = () => {
     clearAuthSession();
+    reiniciarBandejaSupervision();
     setSession({ token: null, user: null });
   };
 
@@ -67,7 +88,7 @@ function App() {
     <div className="app-root">
       {!session.token ? (
         // 1. Pantalla de Login si no hay sesión o expiró el token
-        <AuthForm onLoginSuccess={handleLoginSuccess} />
+        <AuthForm onLoginSuccess={handleLoginSuccess} initialError={expiredNotice} />
       ) : esSuperAdmin ? (
         // 2. Entorno 100% Exclusivo del Super Administrador (Gobierno, Monitoreo y Auditoría)
         <CoreControlShell
@@ -105,6 +126,13 @@ function App() {
               activeTab={activeTab}
               setActiveTab={setActiveTab}
             />
+          ) : activeTab === 'crm' ? (
+            <SeguimientoCrm
+              user={session.user}
+              onLogout={handleLogout}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+            />
           ) : activeTab === 'supervision' ? (
             <SupervisionEjecutiva
               user={session.user}
@@ -114,6 +142,13 @@ function App() {
             />
           ) : activeTab === 'modelos' ? (
             <ModelosEjecutiva
+              user={session.user}
+              onLogout={handleLogout}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+            />
+          ) : activeTab === 'guia-tecnica' ? (
+            <GuiaTecnicaComercial
               user={session.user}
               onLogout={handleLogout}
               activeTab={activeTab}

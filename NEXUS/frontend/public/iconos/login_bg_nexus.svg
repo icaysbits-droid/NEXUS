@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    <linearGradient id="dualBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="38%" stop-color="#eff6ff"/>
+      <stop offset="72%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0b2545"/>
+    </linearGradient>
+
+    <radialGradient id="topLeftWhite" cx="20%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="waveFlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#071e3d" stop-opacity="0.28"/>
+    </linearGradient>
+
+    <pattern id="dotGridDual" width="44" height="44" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#0284c7" fill-opacity="0.10"/>
+    </pattern>
+
+    <filter id="glowDual" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Base dual-tone gradient: crisp white -> ICAYS corporate blue -->
+  <rect width="1920" height="1080" fill="url(#dualBg)"/>
+  <rect width="1920" height="1080" fill="url(#topLeftWhite)"/>
+  <rect width="1920" height="1080" fill="url(#dotGridDual)"/>
+
+  <!-- Flowing architectural ribbon transitioning white to blue -->
+  <path d="M-60,960 C420,760 760,980 1240,660 C1560,440 1760,360 1980,260 L1980,1140 L-60,1140 Z" fill="url(#waveFlow)"/>
+
+  <!-- Subtle NEXUS X lines -->
+  <line x1="0" y1="140" x2="1920" y2="940" stroke="#0284c7" stroke-opacity="0.14" stroke-width="1.5"/>
+  <line x1="0" y1="940" x2="1920" y2="140" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5"/>
+
+  <!-- Left Molecular Cluster (Blue over crisp white) -->
+  <g fill="none" stroke="#0284c7" stroke-opacity="0.24" stroke-width="1.5">
+    <polygon points="160,210 220,175 280,210 280,280 220,315 160,280" fill="#0284c7" fill-opacity="0.06"/>
+    <polygon points="280,210 340,175 400,210 400,280 340,315 280,280"/>
+    <polygon points="220,315 280,280 340,315 340,385 280,420 220,385" fill="#38bdf8" fill-opacity="0.08"/>
+    <polygon points="100,315 160,280 220,315 220,385 160,420 100,385"/>
+    <circle cx="220" cy="245" r="32" stroke-dasharray="6 5" stroke-opacity="0.30"/>
+  </g>
+  <g stroke="#0284c7" stroke-opacity="0.20" stroke-width="1.2">
+    <line x1="110" y1="780" x2="275" y2="690"/>
+    <line x1="275" y1="690" x2="415" y2="820"/>
+    <line x1="275" y1="690" x2="220" y2="420"/>
+  </g>
+  <g filter="url(#glowDual)" fill="#0284c7">
+    <circle cx="220" cy="175" r="4"/>
+    <circle cx="280" cy="280" r="5" fill="#0369a1"/>
+    <circle cx="400" cy="210" r="3.5" fill="#0ea5e9"/>
+    <circle cx="275" cy="690" r="5" fill="#0369a1"/>
+    <circle cx="110" cy="780" r="3.5" fill="#0ea5e9"/>
+  </g>
+
+  <!-- Right Molecular Cluster (Crisp white & cyan over deep blue) -->
+  <g fill="none" stroke="#e0f2fe" stroke-opacity="0.28" stroke-width="1.5">
+    <polygon points="1540,620 1600,585 1660,620 1660,690 1600,725 1540,690" fill="#ffffff" fill-opacity="0.07"/>
+    <polygon points="1660,620 1720,585 1780,620 1780,690 1720,725 1660,690"/>
+    <polygon points="1600,725 1660,690 1720,725 1720,795 1660,830 1600,795" fill="#bae6fd" fill-opacity="0.08"/>
+    <polygon points="1480,725 1540,690 1600,725 1600,795 1540,830 1480,795"/>
+    <polygon points="1660,830 1720,795 1780,830 1780,900 1720,935 1660,900" stroke-opacity="0.18"/>
+    <circle cx="1600" cy="655" r="34" stroke-dasharray="6 5" stroke-opacity="0.34"/>
+  </g>
+  <g stroke="#bae6fd" stroke-opacity="0.26" stroke-width="1.2">
+    <line x1="1520" y1="210" x2="1690" y2="150"/>
+    <line x1="1690" y1="150" x2="1810" y2="290"/>
+    <line x1="1520" y1="210" x2="1640" y2="340"/>
+    <line x1="1640" y1="340" x2="1600" y2="585"/>
+  </g>
+  <g filter="url(#glowDual)" fill="#e0f2fe">
+    <circle cx="1520" cy="210" r="4" fill="#0284c7"/>
+    <circle cx="1690" cy="150" r="4.5" fill="#0ea5e9"/>
+    <circle cx="1640" cy="340" r="5" fill="#7dd3fc"/>
+    <circle cx="1660" cy="690" r="5.2" fill="#ffffff"/>
+    <circle cx="1780" cy="620" r="3.8" fill="#bae6fd"/>
+    <circle cx="1480" cy="795" r="3.8" fill="#bae6fd"/>
+  </g>
+</svg>

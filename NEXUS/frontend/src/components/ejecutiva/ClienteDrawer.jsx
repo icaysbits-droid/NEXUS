@@ -6,7 +6,15 @@ import TextField from '@mui/material/TextField';
 import MenuItem from '@mui/material/MenuItem';
 import SvgIcon from '@mui/material/SvgIcon';
 import CircularProgress from '@mui/material/CircularProgress';
+import Alert from '@mui/material/Alert';
 import { extraerDatosCsf, getSiguienteClave } from '../../services/clientService';
+import {
+  FORMULARIO_CLIENTE_VACIO,
+  describirCamposActualizados,
+  fusionarDatosCsf,
+  unirCamposActualizados,
+  validarArchivoCsf,
+} from '../../services/csfClienteMapper';
 import '../../css/ClienteDrawer.css';
 
 // Icono Cerrar (X)
@@ -69,33 +77,43 @@ const REGIMENES_FISCALES = [
   { value: '605', label: '605 - Sueldos y Salarios' },
   { value: '606', label: '606 - Arrendamiento' },
   { value: '612', label: '612 - Personas Físicas con Actividades Empresariales' },
+  { value: '621', label: '621 - Incorporación Fiscal (RIF)' },
   { value: '626', label: '626 - Régimen Simplificado de Confianza (RESICO)' },
 ];
 
-const INITIAL_FORM = {
-  claveCliente: '',
-  razonSocial: '',
-  tipoEmpresa: 'MATRIZ',
-  estatus: 'ACTIVO',
-  rfc: '',
-  regimenFiscal: '601',
-  curp: '',
-  codigoPostal: '',
-  calle: '',
-  numExterior: '',
-  numInterior: '',
-  colonia: '',
-  municipio: '',
-  estado: '',
-  pais: 'MEX',
-  telefono: '',
-  paginaWeb: '',
-};
+const MENSAJE_BANNER_CSF =
+  'Datos fiscales extraídos automáticamente de la Constancia de Situación Fiscal (SAT). Verifica los campos marcados y haz clic en Guardar para actualizar el expediente.';
 
-export default function ClienteDrawer({ open, onClose, onSave, initialData = null, clientesExistentes = [] }) {
-  const [formData, setFormData] = useState(INITIAL_FORM);
+// Referencias estables: un literal [] en cada render reiniciaría el formulario abierto.
+const SIN_CAMPOS_CSF = [];
+
+/**
+ * Drawer de alta y edición del expediente del cliente.
+ * - Alta: `initialData = null`.
+ * - Edición (p. ej. desde el ícono de CSF de la tabla): `initialData` es el formulario ya fusionado,
+ *   `camposCsfIniciales` los campos que llenó la CSF y `avisoRfcCsf` el aviso de RFC distinto.
+ * `onSave` debe devolver una promesa: si falla, el drawer sigue abierto y muestra el error.
+ */
+export default function ClienteDrawer({
+  open,
+  onClose,
+  onSave,
+  initialData = null,
+  clientesExistentes = [],
+  camposCsfIniciales = SIN_CAMPOS_CSF,
+  avisoRfcCsf = null,
+  rfcSoloLectura = false,
+}) {
+  const [formData, setFormData] = useState(FORMULARIO_CLIENTE_VACIO);
   const [cargandoCsf, setCargandoCsf] = useState(false);
+  const [camposCsf, setCamposCsf] = useState(SIN_CAMPOS_CSF);
+  const [csfCargada, setCsfCargada] = useState(false);
+  const [avisoRfc, setAvisoRfc] = useState(null);
+  const [errorDrawer, setErrorDrawer] = useState(null);
+  const [guardando, setGuardando] = useState(false);
   const fileInputRef = useRef(null);
+
+  const esEdicion = Boolean(initialData);
 
   // Calcula el respaldo local de siguiente clave a partir de los clientes ya cargados en tabla
   const calcularClaveLocal = (lista = []) => {
@@ -113,17 +131,26 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
     return `CLI-${String(maxNum + 1).padStart(4, '0')}`;
   };
 
-  // Al abrir el drawer, consultar la siguiente clave correlativa automática desde la BD
+  // Al abrir el drawer: en edición se carga el expediente (ya fusionado con la CSF si aplica);
+  // en alta se consulta la siguiente clave correlativa automática desde la BD.
   useEffect(() => {
     if (open) {
+      setErrorDrawer(null);
+      setGuardando(false);
       if (initialData) {
-        setFormData((prev) => ({ ...prev, ...initialData }));
+        setFormData({ ...FORMULARIO_CLIENTE_VACIO, ...initialData });
+        setCamposCsf(camposCsfIniciales);
+        setCsfCargada(camposCsfIniciales.length > 0 || Boolean(avisoRfcCsf));
+        setAvisoRfc(avisoRfcCsf);
       } else {
         const claveRespaldo = calcularClaveLocal(clientesExistentes);
         setFormData({
-          ...INITIAL_FORM,
+          ...FORMULARIO_CLIENTE_VACIO,
           claveCliente: claveRespaldo,
         });
+        setCamposCsf(SIN_CAMPOS_CSF);
+        setCsfCargada(false);
+        setAvisoRfc(null);
         getSiguienteClave().then((siguiente) => {
           const numBackend = parseInt(String(siguiente || '').replace(/[^0-9]/g, ''), 10) || 1;
           const numLocal = parseInt(claveRespaldo.replace(/[^0-9]/g, ''), 10) || 1;
@@ -135,62 +162,103 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
         });
       }
     } else {
-      setFormData(INITIAL_FORM);
+      setFormData(FORMULARIO_CLIENTE_VACIO);
+      setCamposCsf(SIN_CAMPOS_CSF);
+      setCsfCargada(false);
+      setAvisoRfc(null);
+      setErrorDrawer(null);
     }
-  }, [initialData, open, clientesExistentes]);
+  }, [initialData, open, clientesExistentes, camposCsfIniciales, avisoRfcCsf]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  // Manejo de carga y extracción automática del PDF de la CSF
+  // Carga de la CSF desde el propio drawer: misma fusión segura que el ícono de la tabla
+  // (solo datos fiscales y de domicilio; estatus, tipo de empresa y clave no se tocan).
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
+    if (fileInputRef.current) fileInputRef.current.value = '';
     if (!file) return;
 
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      alert('Por favor selecciona un archivo PDF válido.');
+    const errorArchivo = validarArchivoCsf(file);
+    if (errorArchivo) {
+      setErrorDrawer(errorArchivo);
       return;
     }
 
+    setErrorDrawer(null);
     setCargandoCsf(true);
     try {
       const datosExtraidos = await extraerDatosCsf(file);
-      setFormData((prev) => ({
-        ...prev,
-        ...datosExtraidos,
-        claveCliente: prev.claveCliente, // La clave correlativa permanece fija
-      }));
+      const fusion = fusionarDatosCsf(formData, datosExtraidos, {
+        puedeCambiarRfc: !rfcSoloLectura,
+      });
+      setFormData(fusion.formulario);
+      setCamposCsf((prev) => unirCamposActualizados(prev, fusion.camposActualizados));
+      setCsfCargada(true);
+      setAvisoRfc(
+        fusion.rfcNoCoincide
+          ? { rfcCsf: fusion.rfcNoCoincide, rfcExpediente: formData.rfc, conservado: fusion.rfcConservado }
+          : null
+      );
     } catch (err) {
-      console.error('Error al extraer datos de la CSF:', err);
-      alert('No se pudo procesar la Constancia Fiscal: ' + (err.message || 'Error en el servidor'));
+      // 401: el aviso global de sesión expirada ya se encarga.
+      if (err?.status !== 401) {
+        setErrorDrawer(err?.message || 'No se pudo procesar la Constancia de Situación Fiscal.');
+      }
     } finally {
       setCargandoCsf(false);
-      // Resetear el input para permitir cargar el mismo archivo nuevamente si se desea
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const dataAguardar = {
       ...formData,
       razonSocial: formData.razonSocial?.trim() || 'PROSPECTO PENDIENTE',
       rfc: formData.rfc?.trim() || '',
-      estatus: formData.estatus || 'ACTIVO'
+      estatus: formData.estatus || 'ACTIVO',
     };
-    if (onSave) {
-      onSave(dataAguardar);
+    if (!onSave) {
+      onClose();
+      return;
     }
-    onClose();
+    setErrorDrawer(null);
+    setGuardando(true);
+    try {
+      await onSave(dataAguardar);
+      onClose();
+    } catch (err) {
+      if (err?.status !== 401) {
+        setErrorDrawer(err?.message || 'No se pudo guardar el expediente del cliente.');
+      }
+    } finally {
+      setGuardando(false);
+    }
   };
+
+  // Resaltado de los campos que completó o modificó la CSF.
+  const propsCampo = (nombre, helperTextBase) => {
+    const marcado = camposCsf.includes(nombre);
+    return {
+      className: `drawer-textfield${marcado ? ' campo-csf-actualizado' : ''}`,
+      helperText: marcado ? (
+        <span className="badge-csf-actualizado">Actualizado desde CSF</span>
+      ) : (
+        helperTextBase
+      ),
+    };
+  };
+
+  const resumenCampos = describirCamposActualizados(camposCsf);
 
   return (
     <Drawer
       anchor="right"
       open={open}
-      onClose={onClose}
+      onClose={guardando ? undefined : onClose}
       classes={{ paper: 'drawer-paper' }}
     >
       {/* Input oculto para carga de PDF */}
@@ -205,14 +273,19 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
       {/* 1. ENCABEZADO FIJO */}
       <header className="drawer-header">
         <div>
-          <h2 className="drawer-title">Alta de Nuevo Cliente</h2>
+          <h2 className="drawer-title">
+            {esEdicion ? 'Actualizar expediente del cliente' : 'Alta de Nuevo Cliente'}
+          </h2>
           <p className="drawer-subtitle">
-            Ingresa los datos generales, fiscales y de localización
+            {esEdicion
+              ? `${formData.claveCliente || 'Cliente'} · Verifica los datos fiscales y de domicilio antes de guardar`
+              : 'Ingresa los datos generales, fiscales y de localización'}
           </p>
         </div>
         <IconButton
           size="small"
           onClick={onClose}
+          disabled={guardando}
           className="drawer-close-btn"
           title="Cerrar panel"
         >
@@ -222,18 +295,50 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
 
       {/* 2. FORMULARIO CON SCROLL */}
       <form onSubmit={handleSubmit} className="drawer-body">
+        {errorDrawer && (
+          <Alert severity="error" onClose={() => setErrorDrawer(null)} sx={{ borderRadius: '8px' }}>
+            {errorDrawer}
+          </Alert>
+        )}
+
+        {esEdicion && csfCargada && (
+          <Alert severity="info" className="drawer-csf-resultado" sx={{ borderRadius: '8px' }}>
+            {MENSAJE_BANNER_CSF}
+            <div className="drawer-csf-resultado-campos">
+              {camposCsf.length > 0
+                ? `Campos actualizados: ${resumenCampos}.`
+                : 'La constancia coincide con el expediente: no hubo cambios en los datos fiscales.'}
+            </div>
+          </Alert>
+        )}
+
+        {avisoRfc && (
+          <Alert severity="warning" sx={{ borderRadius: '8px' }}>
+            El RFC de la constancia (<strong>{avisoRfc.rfcCsf}</strong>) no coincide con el RFC
+            registrado en el expediente (<strong>{avisoRfc.rfcExpediente || '—'}</strong>). Verifica
+            que el PDF corresponda a este cliente antes de guardar.
+            {avisoRfc.conservado
+              ? ' El RFC registrado se conserva: solo la Jefa de Ventas puede cambiarlo.'
+              : ' Al guardar, el RFC se actualizará con el de la constancia.'}
+          </Alert>
+        )}
+
         {/* Banner de acceso rápido para cargar CSF (PDF) */}
         <div className="drawer-csf-banner">
           <div className="csf-banner-text">
-            <span className="csf-banner-title">¿Tienes la Constancia Fiscal?</span>
+            <span className="csf-banner-title">
+              {csfCargada ? '¿Cargaste el PDF equivocado?' : '¿Tienes la Constancia Fiscal?'}
+            </span>
             <span className="csf-banner-desc">
-              Carga el PDF para auto-completar los datos fiscales
+              {csfCargada
+                ? 'Puedes subir otra CSF (PDF, máx. 5 MB)'
+                : 'Carga el PDF (máx. 5 MB) para auto-completar los datos fiscales'}
             </span>
           </div>
           <Button
             size="small"
             variant="outlined"
-            disabled={cargandoCsf}
+            disabled={cargandoCsf || guardando}
             onClick={() => fileInputRef.current?.click()}
             startIcon={cargandoCsf ? <CircularProgress size={16} /> : <UploadPdfIcon />}
             sx={{
@@ -244,7 +349,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               backgroundColor: '#ffffff',
             }}
           >
-            {cargandoCsf ? 'Analizando...' : 'Subir CSF'}
+            {cargandoCsf ? 'Analizando...' : csfCargada ? 'Subir otra CSF' : 'Subir CSF'}
           </Button>
         </div>
 
@@ -264,7 +369,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
             fullWidth
             size="small"
             variant="outlined"
-            className="drawer-textfield"
+            {...propsCampo('razonSocial')}
           />
 
           <div className="form-row">
@@ -272,9 +377,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               name="claveCliente"
               label="Clave Cliente (Automática)"
               value={formData.claveCliente || 'CLI-0001'}
-              InputProps={{
-                readOnly: true,
-              }}
+              slotProps={{ input: { readOnly: true } }}
               size="small"
               variant="outlined"
               className="drawer-textfield"
@@ -306,7 +409,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
           <TextField
             select
             name="estatus"
-            label="Estatus Inicial"
+            label={esEdicion ? 'Estatus' : 'Estatus Inicial'}
             value={formData.estatus}
             onChange={handleChange}
             fullWidth
@@ -336,8 +439,14 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
-              inputProps={{ maxLength: 13 }}
+              slotProps={{
+                input: { readOnly: rfcSoloLectura },
+                htmlInput: { maxLength: 13 },
+              }}
+              {...propsCampo(
+                'rfc',
+                rfcSoloLectura ? 'RFC registrado: solo la Jefa de Ventas puede cambiarlo' : undefined
+              )}
             />
 
             <TextField
@@ -348,8 +457,8 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
-              inputProps={{ maxLength: 18 }}
+              slotProps={{ htmlInput: { maxLength: 18 } }}
+              {...propsCampo('curp')}
             />
           </div>
 
@@ -362,7 +471,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
             fullWidth
             size="small"
             variant="outlined"
-            className="drawer-textfield"
+            {...propsCampo('regimenFiscal')}
           >
             {REGIMENES_FISCALES.map((r) => (
               <MenuItem key={r.value} value={r.value}>
@@ -388,8 +497,8 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
-              inputProps={{ maxLength: 5 }}
+              slotProps={{ htmlInput: { maxLength: 5 } }}
+              {...propsCampo('codigoPostal')}
             />
 
             <TextField
@@ -400,9 +509,8 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
-            >
-            </TextField>
+              {...propsCampo('estado')}
+            />
           </div>
 
           <TextField
@@ -414,7 +522,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
             fullWidth
             size="small"
             variant="outlined"
-            className="drawer-textfield"
+            {...propsCampo('calle')}
           />
 
           <div className="form-row">
@@ -426,7 +534,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
+              {...propsCampo('numExterior')}
             />
 
             <TextField
@@ -437,7 +545,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
+              {...propsCampo('numInterior')}
             />
           </div>
 
@@ -450,7 +558,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
+              {...propsCampo('colonia')}
             />
 
             <TextField
@@ -461,7 +569,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
+              {...propsCampo('municipio')}
             />
           </div>
         </section>
@@ -482,7 +590,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
+              {...propsCampo('telefono')}
             />
 
             <TextField
@@ -493,7 +601,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
               onChange={handleChange}
               size="small"
               variant="outlined"
-              className="drawer-textfield"
+              {...propsCampo('paginaWeb')}
             />
           </div>
         </section>
@@ -504,6 +612,7 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
             type="button"
             variant="outlined"
             onClick={onClose}
+            disabled={guardando}
             className="btn-drawer-cancel"
           >
             Cancelar
@@ -512,9 +621,11 @@ export default function ClienteDrawer({ open, onClose, onSave, initialData = nul
           <Button
             type="submit"
             variant="contained"
+            disabled={guardando || cargandoCsf}
+            startIcon={guardando ? <CircularProgress size={16} color="inherit" /> : null}
             className="btn-drawer-submit"
           >
-            Guardar Cliente
+            {guardando ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Guardar Cliente'}
           </Button>
         </footer>
       </form>

@@ -13,6 +13,9 @@ import Alert from '@mui/material/Alert';
 import Tooltip from '@mui/material/Tooltip';
 import type { SvgIconProps } from '@mui/material/SvgIcon';
 import { supervisionService } from '../../services/supervisionService';
+import { formatearFecha } from '../../services/fechaService';
+import TextoRecortado from '../comun/TextoRecortado';
+import '../../css/SupervisionBandejas.css';
 import type {
   EstatusDictamenSupervision,
   EstatusSupervision,
@@ -117,7 +120,7 @@ const SUPERVISION_BADGE_MAP: Record<
     border: '#7dd3fc'
   },
   APROBADA: {
-    label: 'APROBADA',
+    label: 'REVISADA',
     bg: '#dcfce7',
     color: '#15803d',
     border: '#86efac'
@@ -288,67 +291,8 @@ export default function JefaCotizacionesAutorizacion({
     }
   };
 
-  const formatearFechaCorta = (iso?: string | null): string => {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  };
-
-  const renderCeldaRevisionCruzada = (c: CotizacionAutorizacionItem) => {
-    const rawEst = ((c.estatusSupervision || 'PENDIENTE_REVISION').toUpperCase() as EstatusSupervision);
-    const cfg = SUPERVISION_BADGE_MAP[rawEst] || SUPERVISION_BADGE_MAP.PENDIENTE_REVISION;
-    const fechaTxt = formatearFechaCorta(c.fechaSupervision);
-    const revisor = c.supervisadaPor
-      ? `Revisó: ${getEjecutivaNombre(c.supervisadaPor)}${fechaTxt ? ` (${fechaTxt})` : ''}`
-      : c.revisorAsignado
-        ? `Asignada a: ${getEjecutivaNombre(c.revisorAsignado)} (Pendiente)`
-        : 'Sin dictamen aún (Pendiente)';
-
-    const tooltipTxt = c.observacionesSupervision
-      ? `${revisor} — Obs.: ${c.observacionesSupervision}`
-      : revisor;
-
-    return (
-      <Tooltip title={tooltipTxt} arrow>
-        <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px', cursor: 'help' }}>
-          <span
-            style={{
-              display: 'inline-block',
-              padding: '2px 8px',
-              borderRadius: '999px',
-              fontSize: '10px',
-              fontWeight: 800,
-              backgroundColor: cfg.bg,
-              color: cfg.color,
-              border: `1px solid ${cfg.border}`,
-              whiteSpace: 'nowrap'
-            }}
-          >
-            {cfg.label}
-          </span>
-          {c.supervisadaPor ? (
-            <>
-              <span style={{ fontSize: '10.5px', color: '#334155', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                {getEjecutivaNombre(c.supervisadaPor)}
-              </span>
-              {fechaTxt && (
-                <span style={{ fontSize: '10px', color: '#64748b', whiteSpace: 'nowrap' }}>
-                  {fechaTxt}
-                </span>
-              )}
-            </>
-          ) : c.revisorAsignado ? (
-            <span style={{ fontSize: '10.5px', color: '#0369a1', fontWeight: 600, whiteSpace: 'nowrap' }}>
-              {getEjecutivaNombre(c.revisorAsignado)} · Pendiente
-            </span>
-          ) : (
-            <span style={{ fontSize: '10.5px', color: '#94a3b8' }}>Pendiente</span>
-          )}
-        </div>
-      </Tooltip>
-    );
-  };
+  const formatearFechaCorta = (iso?: string | null): string =>
+    formatearFecha(iso, undefined, '');
 
   return (
     <div className="cotizaciones-container">
@@ -435,13 +379,14 @@ export default function JefaCotizacionesAutorizacion({
             <thead>
               <tr>
                 <th>Folio</th>
-                <th>Elaboró</th>
                 <th>Cliente</th>
-                <th>Modelo / Matriz</th>
+                <th>Modelo</th>
+                <th>Matriz</th>
                 <th style={{ textAlign: 'center' }}>Desc. %</th>
                 <th>Monto Total (MXN)</th>
-                <th>Emisión / Vigencia</th>
-                <th style={{ textAlign: 'center' }}>Revisión Cruzada (ISO 17025)</th>
+                <th>Emisión</th>
+                <th>Vigencia</th>
+                <th>Elaboró</th>
                 <th style={{ textAlign: 'center' }}>Estatus</th>
                 <th>Autorizó</th>
                 <th style={{ textAlign: 'center' }}>Acciones</th>
@@ -450,13 +395,13 @@ export default function JefaCotizacionesAutorizacion({
             <tbody>
               {loading && cotizaciones.length === 0 ? (
                 <tr>
-                  <td colSpan={11} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
+                  <td colSpan={12} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                     Cargando cotizaciones globales...
                   </td>
                 </tr>
               ) : filtradas.length === 0 ? (
                 <tr>
-                  <td colSpan={11} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
+                  <td colSpan={12} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                     No hay cotizaciones que coincidan con los filtros seleccionados.
                   </td>
                 </tr>
@@ -465,25 +410,34 @@ export default function JefaCotizacionesAutorizacion({
                   const est = (c.estatus || 'PENDIENTE').toUpperCase();
                   const puedeAutorizar = est === 'PENDIENTE' || est === 'BORRADOR';
                   const matriz = (c.modelo?.matriz || c.matriz || 'AGUAS').toUpperCase();
+                  const detalleCliente = [
+                    c.cliente?.claveCliente,
+                    c.cliente?.rfc ? `RFC: ${c.cliente.rfc}` : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
 
                   return (
                     <tr key={c.id}>
                       <td style={{ fontWeight: 800, color: '#0284c7', whiteSpace: 'nowrap' }}>
                         {c.folio}
                       </td>
-                      <td style={{ fontWeight: 600, color: '#0369a1', fontSize: '12.5px' }}>
-                        {getEjecutivaNombre(c.ejecutiva)}
-                      </td>
                       <td>
-                        <div style={{ fontWeight: 700, color: '#0f172a' }}>{getClienteNombre(c)}</div>
+                        <TextoRecortado
+                          texto={getClienteNombre(c)}
+                          lineas={1}
+                          detalle={detalleCliente || undefined}
+                          ariaLabel={`Cliente ${getClienteNombre(c)}`}
+                          style={{ fontWeight: 700, color: '#0f172a', maxWidth: '220px' }}
+                        />
                         <div style={{ fontSize: '11px', color: '#64748b' }}>
                           {c.cliente?.claveCliente || '—'}
                         </div>
                       </td>
+                      <td style={{ fontWeight: 600, color: '#334155', fontSize: '12.5px' }}>
+                        {c.modelo?.folioModelo || '—'}
+                      </td>
                       <td>
-                        <div style={{ fontWeight: 600, color: '#334155', fontSize: '12.5px' }}>
-                          {c.modelo?.folioModelo || '—'}
-                        </div>
                         <span className={`matriz-badge ${matriz.toLowerCase()}`}>{matriz}</span>
                       </td>
                       <td style={{ textAlign: 'center', fontWeight: 600 }}>
@@ -493,11 +447,13 @@ export default function JefaCotizacionesAutorizacion({
                         ${parseMonto(c.montoTotal).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                       </td>
                       <td style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>
-                        <div>{c.fechaEmision || '—'}</div>
-                        <div>Vig: {c.fechaVigencia || '—'}</div>
+                        {formatearFechaCorta(c.fechaEmision) || '—'}
                       </td>
-                      <td style={{ textAlign: 'center' }}>
-                        {renderCeldaRevisionCruzada(c)}
+                      <td style={{ fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                        {formatearFechaCorta(c.fechaVigencia) || '—'}
+                      </td>
+                      <td style={{ fontWeight: 600, color: '#0369a1', fontSize: '12.5px' }}>
+                        {getEjecutivaNombre(c.ejecutiva)}
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <span className={`status-cot ${est.toLowerCase()}`}>{est}</span>
@@ -720,7 +676,7 @@ export default function JefaCotizacionesAutorizacion({
                 select
                 size="small"
                 fullWidth
-                label="Dictamen de Supervisión *"
+                label="Dictamen de revisión *"
                 value={dictamenEstatus}
                 onChange={(e) => {
                   setDictamenEstatus(e.target.value as EstatusDictamenSupervision);
@@ -728,7 +684,7 @@ export default function JefaCotizacionesAutorizacion({
                 }}
               >
                 <MenuItem value="EN_REVISION">EN REVISIÓN (Revisión técnica en curso)</MenuItem>
-                <MenuItem value="APROBADA">APROBADA (Alcance, precios y normas correctos)</MenuItem>
+                <MenuItem value="APROBADA">REVISADA (Alcance, precios y normas correctos)</MenuItem>
                 <MenuItem value="CON_OBSERVACIONES">
                   CON OBSERVACIONES (Requiere corrección de la ejecutiva)
                 </MenuItem>

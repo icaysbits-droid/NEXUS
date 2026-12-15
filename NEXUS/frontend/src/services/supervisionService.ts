@@ -1,5 +1,6 @@
 import { API_COTIZACION_URL } from './api';
 import { getActiveSession } from './auth';
+import { manejarErrorHttp } from './sesionService';
 
 export type EstatusSupervision =
   | 'PENDIENTE_REVISION'
@@ -92,6 +93,7 @@ export interface CotizacionSupervision {
   revisorAsignado?: UsuarioResumen | null; // Override puntual pendiente
   supervisadaPor?: UsuarioResumen | null; // Revisó
   autorizadaPor?: UsuarioResumen | null; // Autorizó (Firma 2)
+  fechaAutorizacion?: string | null;
   notas?: NotaSupervisionItem[];
 }
 
@@ -112,15 +114,6 @@ const getAuthHeaders = (): Record<string, string> => {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {})
   };
-};
-
-const parseErrorMessage = async (res: Response, fallback: string): Promise<string> => {
-  try {
-    const errJson = (await res.json()) as { error?: string; message?: string; mensaje?: string };
-    return errJson.error || errJson.message || errJson.mensaje || fallback;
-  } catch {
-    return fallback;
-  }
 };
 
 export const supervisionService = {
@@ -149,9 +142,7 @@ export const supervisionService = {
     });
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al consultar bandeja de supervisión (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al consultar bandeja de supervisión (${res.status})`);
     }
 
     return (await res.json()) as CotizacionSupervision[];
@@ -167,9 +158,7 @@ export const supervisionService = {
     });
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al consultar tus asignaciones (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al consultar tus asignaciones (${res.status})`);
     }
 
     return (await res.json()) as SupervisionAsignacion[];
@@ -185,9 +174,7 @@ export const supervisionService = {
     });
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al consultar matriz de supervisión (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al consultar matriz de supervisión (${res.status})`);
     }
 
     return (await res.json()) as SupervisionAsignacion[];
@@ -203,9 +190,7 @@ export const supervisionService = {
     });
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al consultar catálogo de ejecutivas (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al consultar catálogo de ejecutivas (${res.status})`);
     }
 
     return (await res.json()) as UsuarioResumen[];
@@ -224,9 +209,7 @@ export const supervisionService = {
     });
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al guardar asignaciones de supervisión (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al guardar asignaciones de supervisión (${res.status})`);
     }
 
     return (await res.json()) as SupervisionAsignacion[];
@@ -247,9 +230,7 @@ export const supervisionService = {
     );
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al eliminar asignación de supervisión (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al eliminar asignación de supervisión (${res.status})`);
     }
 
     return (await res.json()) as { mensaje: string; id: string };
@@ -272,9 +253,7 @@ export const supervisionService = {
     );
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al reasignar revisora puntual (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al reasignar revisora puntual (${res.status})`);
     }
 
     return (await res.json()) as CotizacionSupervision;
@@ -296,11 +275,9 @@ export const supervisionService = {
     );
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(
-          res,
-          `Error al ${aprobar ? 'autorizar' : 'rechazar'} la cotización (${res.status})`
-        )
+      await manejarErrorHttp(
+        res,
+        `Error al ${aprobar ? 'autorizar' : 'rechazar'} la cotización (${res.status})`
       );
     }
 
@@ -324,9 +301,7 @@ export const supervisionService = {
     );
 
     if (!res.ok) {
-      throw new Error(
-        await parseErrorMessage(res, `Error al registrar dictamen de supervisión (${res.status})`)
-      );
+      await manejarErrorHttp(res, `Error al registrar el dictamen de revisión (${res.status})`);
     }
 
     return (await res.json()) as CotizacionSupervision;

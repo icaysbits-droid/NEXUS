@@ -548,6 +548,40 @@
   color: #64748b;
 }
 
+/* PDF en memoria para WhatsApp (services/cotizacionPdfService.ts).
+   La capa es invisible y no recibe clics; html2canvas solo pinta el subárbol de cada
+   página, así que la opacidad de la capa no afecta al PDF. */
+.vef04-pdf-capa {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.vef04-print-root.vef04-pdf-captura {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 215.9mm;
+  background: #ffffff;
+}
+
+.vef04-pdf-captura .vef04-page {
+  width: 215.9mm;
+  max-width: none;
+  min-height: 279.4mm;
+  margin: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.vef04-pdf-captura .vef04-page.vef04-page-rapida {
+  min-height: 279.4mm;
+}
+
 /* Reglas de Impresión / PDF */
 @media print {
   @page {

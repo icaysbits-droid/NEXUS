@@ -1,4 +1,5 @@
 import { purgarCacheFirmasLocal } from './firmaService';
+import { notificarSesionExpirada } from './sesionService';
 
 /**
  * auth.js - Utilidades para decodificación, validación y persistencia de JWT en ICAYS NEXUS
@@ -70,8 +71,12 @@ export function saveAuthSession(token, user = null) {
  */
 export function getActiveSession() {
   const token = localStorage.getItem('nexus_token');
-  if (!token || isTokenExpired(token)) {
+  if (!token) {
+    return { token: null, user: null };
+  }
+  if (isTokenExpired(token)) {
     clearAuthSession();
+    notificarSesionExpirada();
     return { token: null, user: null };
   }
 

@@ -1,5 +1,6 @@
 import { API_BASE_URL, API_WHATSAPP_URL } from './api';
 import { getActiveSession } from './auth';
+import { HttpError, manejarErrorHttp } from './sesionService';
 
 export interface WhatsAppUsuarioAsignado {
   id: number | string;
@@ -30,6 +31,12 @@ export interface NuevoCanalPayload {
   wabaId?: string | null;
   esLineaDefault?: boolean;
 }
+
+/**
+ * Edición técnica de una línea (PUT /api/whatsapp/canales/{id}, solo TI).
+ * Mismos campos que el alta; un phoneNumberId vacío conserva el actual y un wabaId vacío lo borra.
+ */
+export type ActualizarCanalPayload = NuevoCanalPayload;
 
 export interface WhatsAppMensajeRequest {
   telefonoDestino: string;
@@ -75,190 +82,165 @@ export interface EnviarCotizacionParams {
   idiomaPlantilla?: string;
 }
 
-const getHeaders = (): Record<string, string> => {
+const obtenerTokenSesion = (): string | null => {
   const session = getActiveSession();
-  const token = session?.token;
-  const fallbackToken = token || localStorage.getItem('nexus_token') || localStorage.getItem('jwt_token');
+  return session?.token || localStorage.getItem('nexus_token') || localStorage.getItem('jwt_token');
+};
+
+const getHeaders = (): Record<string, string> => {
+  const token = obtenerTokenSesion();
   return {
     'Content-Type': 'application/json',
-    Authorization: fallbackToken ? `Bearer ${fallbackToken}` : '',
+    Authorization: token ? `Bearer ${token}` : '',
   };
 };
 
 /**
- * Almacenamiento local de respaldo para desarrollo / fallback
+ * El backend devuelve los rechazos de Meta como "Error devuelto por Meta Cloud API: {json}".
+ * Deja solo la explicación legible de Meta (detalle y código) para mostrarla al usuario.
  */
-const CANALES_STORAGE_KEY = 'nexus_whatsapp_canales_cache';
-
-const getCanalesFallback = (): WhatsAppCanal[] => {
+export function resumirErrorWhatsApp(mensaje: string): string {
+  const inicio = mensaje.indexOf('{');
+  if (inicio < 0) return mensaje;
   try {
-    const raw = localStorage.getItem(CANALES_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return [
-    {
-      id: 'canal-def-1',
-      aliasLinea: 'Línea Institucional - Ventas Central',
-      numeroTelefono: '524421234567',
-      phoneNumberId: '1500177026510477',
-      wabaId: '109827364512398',
-      usuarioAsignado: null,
-      estatusMeta: 'CONECTADA',
-      esLineaDefault: true,
-      activa: true,
-      createdAt: new Date().toISOString()
-    },
-    {
-      id: 'canal-eje-2',
-      aliasLinea: 'Línea Ventas 1 - Bajío',
-      numeroTelefono: '524429876543',
-      phoneNumberId: '1500177026510478',
-      wabaId: '109827364512398',
-      usuarioAsignado: {
-        id: 2,
-        nombre: 'Marisol',
-        apellido: 'Herrera',
-        email: 'marisol.herrera@icays.com',
-        role: 'EJECUTIVA_VENTAS'
-      },
-      estatusMeta: 'CONECTADA',
-      esLineaDefault: false,
-      activa: true,
-      createdAt: new Date().toISOString()
-    }
-  ];
+    const json = JSON.parse(mensaje.slice(inicio)) as {
+      error?: { message?: string; code?: number | string; error_data?: { details?: string } };
+    };
+    const detalle = json.error?.error_data?.details || json.error?.message;
+    if (!detalle) return mensaje;
+    const prefijo = mensaje.slice(0, inicio).replace(/[\s:]+$/, '');
+    const codigo = json.error?.code ? ` (#${json.error.code})` : '';
+    return `${prefijo}: ${detalle}${codigo}`;
+  } catch {
+    return mensaje;
+  }
+}
+
+/**
+ * Antiguo caché local de canales (con líneas simuladas). Ya no se usa: los canales
+ * siempre vienen del backend. Se borra para que nadie vea datos de ejemplo.
+ */
+const CANALES_CACHE_ANTIGUO = 'nexus_whatsapp_canales_cache';
+
+const purgarCacheCanalesAntiguo = (): void => {
+  try {
+    localStorage.removeItem(CANALES_CACHE_ANTIGUO);
+  } catch {
+    // Sin acceso a localStorage: no hay nada que limpiar.
+  }
 };
 
-const saveCanalesFallback = (canales: WhatsAppCanal[]): void => {
-  try {
-    localStorage.setItem(CANALES_STORAGE_KEY, JSON.stringify(canales));
-  } catch {}
-};
+/** Normaliza el payload de alta/edición: IDs de Meta vacíos viajan como null. */
+const limpiarPayloadCanal = (payload: NuevoCanalPayload): NuevoCanalPayload => ({
+  ...payload,
+  aliasLinea: payload.aliasLinea.trim(),
+  numeroTelefono: payload.numeroTelefono.trim(),
+  phoneNumberId: payload.phoneNumberId?.trim() || null,
+  wabaId: payload.wabaId?.trim() || null,
+  esLineaDefault: Boolean(payload.esLineaDefault)
+});
+
+/** Petición JSON a /api/whatsapp/canales…; ante error lanza HttpError con el mensaje real del servidor. */
+async function solicitarCanales<T>(ruta: string, init: RequestInit, mensajeError: string): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}/whatsapp/canales${ruta}`, {
+    ...init,
+    headers: getHeaders(),
+  });
+  if (!res.ok) {
+    await manejarErrorHttp(res, mensajeError);
+  }
+  return (await res.json()) as T;
+}
 
 /**
  * Servicio centralizado para el módulo de WhatsApp Oficial (Meta Cloud API).
  */
 export const whatsappService = {
-  // Despacho de cotización a WhatsApp del cliente
-  enviarCotizacion: async (cotizacionId: string | number): Promise<WhatsAppEnvioResponse> => {
-    const res = await fetch(`${API_BASE_URL}/cotizaciones/${cotizacionId}/enviar-whatsapp`, {
-      method: 'POST',
-      headers: getHeaders(),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || err.error || err.mensaje || 'Error al enviar por WhatsApp.');
+  // Despacho de cotización a WhatsApp del cliente con el PDF en el header de la plantilla.
+  // multipart/form-data: sin 'Content-Type' manual para que el navegador ponga el boundary.
+  enviarCotizacion: async (
+    cotizacionId: string | number,
+    pdfBlob: Blob,
+    filename?: string
+  ): Promise<WhatsAppEnvioResponse> => {
+    if (!(pdfBlob instanceof Blob) || pdfBlob.size === 0) {
+      throw new Error('Es obligatorio adjuntar el PDF de la cotización para enviarlo por WhatsApp.');
     }
-    return await res.json();
-  },
 
-  // Listar canales corporativos
-  getCanales: async (): Promise<WhatsAppCanal[]> => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/whatsapp/canales`, {
-        headers: getHeaders(),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          saveCanalesFallback(data);
-          return data;
-        }
+    const formData = new FormData();
+    formData.append('pdf', pdfBlob, filename || `Cotizacion_${cotizacionId}_ICAYS.pdf`);
+
+    const token = obtenerTokenSesion();
+    const res = await fetch(
+      `${API_BASE_URL}/cotizaciones/${encodeURIComponent(String(cotizacionId))}/enviar-whatsapp`,
+      {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
       }
-    } catch (e: any) {
-      console.warn('Fallback a almacenamiento local para canales de WhatsApp:', e?.message || e);
+    );
+
+    if (!res.ok) {
+      try {
+        await manejarErrorHttp(res, 'Error al enviar la cotización por WhatsApp.');
+      } catch (err) {
+        if (err instanceof HttpError && err.status !== 401) {
+          throw new HttpError(resumirErrorWhatsApp(err.message), err.status, err.code);
+        }
+        throw err;
+      }
     }
-    return getCanalesFallback();
+    return (await res.json()) as WhatsAppEnvioResponse;
   },
 
-  // Reasignar una línea a otra ejecutiva
+  // Listar canales activos (Jefa de Ventas: consulta de estatus; TI)
+  getCanales: async (): Promise<WhatsAppCanal[]> => {
+    purgarCacheCanalesAntiguo();
+    const data = await solicitarCanales<WhatsAppCanal[]>('', { method: 'GET' }, 'No se pudieron consultar las líneas de WhatsApp.');
+    return Array.isArray(data) ? data : [];
+  },
+
+  // Listar todas las líneas, activas e inactivas (panel de TI, para poder reactivarlas)
+  getTodosLosCanales: async (): Promise<WhatsAppCanal[]> => {
+    purgarCacheCanalesAntiguo();
+    const data = await solicitarCanales<WhatsAppCanal[]>('/todos', { method: 'GET' }, 'No se pudieron consultar las líneas de WhatsApp.');
+    return Array.isArray(data) ? data : [];
+  },
+
+  // Reasignar una línea a otra ejecutiva (o dejarla libre con null)
   reasignarCanal: async (
     canalId: string | number,
     nuevoUsuarioId: number | string | null
-  ): Promise<WhatsAppCanal> => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/whatsapp/canales/${canalId}/reasignar`, {
-        method: 'PUT',
-        headers: getHeaders(),
-        body: JSON.stringify({ nuevoUsuarioId }),
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || err.error || 'Error al reasignar el canal en backend.');
-    } catch (backendError: any) {
-      console.warn('Backend no disponible para reasignar canal, actualizando localmente:', backendError?.message || backendError);
-      const canales = getCanalesFallback();
-      const idx = canales.findIndex((c) => String(c.id) === String(canalId));
-      if (idx !== -1) {
-        canales[idx].usuarioAsignado = nuevoUsuarioId
-          ? { id: nuevoUsuarioId, nombre: 'Ejecutiva Reasignada', email: 'ejecutiva@icays.com', role: 'EJECUTIVA_VENTAS' }
-          : null;
-        saveCanalesFallback(canales);
-        return canales[idx];
-      }
-      throw backendError;
-    }
-  },
+  ): Promise<WhatsAppCanal> =>
+    solicitarCanales<WhatsAppCanal>(
+      `/${encodeURIComponent(String(canalId))}/reasignar`,
+      { method: 'PUT', body: JSON.stringify({ nuevoUsuarioId }) },
+      'Error al reasignar la línea de WhatsApp.'
+    ),
 
-  // Crear una nueva línea corporativa
-  crearCanal: async (payload: NuevoCanalPayload): Promise<WhatsAppCanal> => {
-    const cleanPayload = {
-      ...payload,
-      phoneNumberId: payload.phoneNumberId?.trim() || null,
-      wabaId: payload.wabaId?.trim() || null
-    };
+  // Alta de una línea corporativa (solo TI)
+  crearCanal: async (payload: NuevoCanalPayload): Promise<WhatsAppCanal> =>
+    solicitarCanales<WhatsAppCanal>(
+      '',
+      { method: 'POST', body: JSON.stringify(limpiarPayloadCanal(payload)) },
+      'Error al registrar la línea de WhatsApp.'
+    ),
 
-    try {
-      const res = await fetch(`${API_BASE_URL}/whatsapp/canales`, {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify(cleanPayload),
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || err.error || 'Error al registrar la línea.');
-    } catch (backendError: any) {
-      console.warn('Backend no disponible para crear canal, guardando localmente:', backendError?.message || backendError);
-      const nuevoCanal: WhatsAppCanal = {
-        id: `canal-loc-${Date.now()}`,
-        aliasLinea: payload.aliasLinea,
-        numeroTelefono: payload.numeroTelefono,
-        phoneNumberId: payload.phoneNumberId || null,
-        wabaId: payload.wabaId || '',
-        usuarioAsignado: null,
-        estatusMeta: 'CONECTADA',
-        esLineaDefault: Boolean(payload.esLineaDefault),
-        activa: true,
-        createdAt: new Date().toISOString()
-      };
-      const canales = [nuevoCanal, ...getCanalesFallback()];
-      saveCanalesFallback(canales);
-      return nuevoCanal;
-    }
-  },
+  // Edición técnica de una línea existente (solo TI): alias, número, IDs de Meta y línea default
+  actualizarCanal: async (canalId: string | number, payload: ActualizarCanalPayload): Promise<WhatsAppCanal> =>
+    solicitarCanales<WhatsAppCanal>(
+      `/${encodeURIComponent(String(canalId))}`,
+      { method: 'PUT', body: JSON.stringify(limpiarPayloadCanal(payload)) },
+      'Error al actualizar la línea de WhatsApp.'
+    ),
 
-  // Alternar activa / inactiva
-  toggleActiva: async (canalId: string | number): Promise<WhatsAppCanal | null> => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/whatsapp/canales/${canalId}/toggle-activa`, {
-        method: 'PATCH',
-        headers: getHeaders(),
-      });
-      if (res.ok) return await res.json();
-    } catch {}
-    const canales = getCanalesFallback();
-    const idx = canales.findIndex((c) => String(c.id) === String(canalId));
-    if (idx !== -1) {
-      canales[idx].activa = !canales[idx].activa;
-      saveCanalesFallback(canales);
-      return canales[idx];
-    }
-    return null;
-  }
+  // Activar / desactivar una línea (solo TI)
+  toggleActiva: async (canalId: string | number): Promise<WhatsAppCanal> =>
+    solicitarCanales<WhatsAppCanal>(
+      `/${encodeURIComponent(String(canalId))}/toggle-activa`,
+      { method: 'PATCH' },
+      'Error al cambiar el estado de la línea de WhatsApp.'
+    )
 };
 
 // =============================================================================

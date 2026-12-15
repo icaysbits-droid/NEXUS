@@ -16,6 +16,7 @@ import type { AlertColor } from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 import { whatsappService } from '../../services/whatsappService';
 import type {
+  ActualizarCanalPayload,
   WhatsAppCanal,
   WhatsAppUsuarioAsignado,
   NuevoCanalPayload
@@ -68,6 +69,37 @@ function PlusIcon(props: SvgIconProps) {
   );
 }
 
+function EditIcon(props: SvgIconProps) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 15, ...(props.sx || {}) }}>
+      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+    </SvgIcon>
+  );
+}
+
+const FORM_EDICION_VACIO: ActualizarCanalPayload = {
+  aliasLinea: '',
+  numeroTelefono: '',
+  phoneNumberId: '',
+  wabaId: '',
+  esLineaDefault: false
+};
+
+const MENSAJE_GESTION_TI =
+  'La configuración técnica de líneas oficiales y Meta Cloud API es administrada por TI / Soporte Técnico. ' +
+  'Todas las cotizaciones se envían desde la Línea Institucional activa.';
+
+/** Los Phone Number ID reales de Meta son solo dígitos; "phone-52…" es un marcador provisional. */
+const esPhoneIdReal = (id?: string | null): boolean => Boolean(id && /^\d+$/.test(id));
+
+const soloDigitos = (valor?: string | null): string => (valor || '').replace(/\D/g, '');
+
+const estadoHttp = (err: unknown): number | undefined =>
+  typeof err === 'object' && err !== null && 'status' in err ? Number((err as { status: unknown }).status) : undefined;
+
+const mensajeDeError = (err: unknown, respaldo: string): string =>
+  err instanceof Error && err.message ? err.message : respaldo;
+
 export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanalesWhatsAppProps) {
   const [canales, setCanales] = useState<WhatsAppCanal[]>([]);
   const [usuarios, setUsuarios] = useState<ColaboradorUsuario[]>([]);
@@ -92,38 +124,45 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
     esLineaDefault: false
   });
 
+  // Edición técnica (solo TI)
+  const [canalEditando, setCanalEditando] = useState<WhatsAppCanal | null>(null);
+  const [formEdicion, setFormEdicion] = useState<ActualizarCanalPayload>(FORM_EDICION_VACIO);
+  const [guardandoEdicion, setGuardandoEdicion] = useState<boolean>(false);
+
+  // Activar / desactivar (solo TI)
+  const [canalPorDesactivar, setCanalPorDesactivar] = useState<WhatsAppCanal | null>(null);
+  const [cambiandoEstadoId, setCambiandoEstadoId] = useState<string | number | null>(null);
+
   // Notificaciones
   const [toast, setToast] = useState<ToastState>({ open: false, severity: 'success', message: '' });
 
   const cargarDatos = async (): Promise<void> => {
     setLoading(true);
     try {
+      // TI ve también las líneas inactivas (para reactivarlas); la Jefa solo consulta las activas.
       const [canalesData, usersData] = await Promise.allSettled([
-        whatsappService.getCanales(),
-        getCoreUsers()
+        isSuperAdmin ? whatsappService.getTodosLosCanales() : whatsappService.getCanales(),
+        isSuperAdmin ? getCoreUsers() : Promise.resolve([])
       ]);
 
-      if (canalesData.status === 'fulfilled' && Array.isArray(canalesData.value)) {
+      if (canalesData.status === 'fulfilled') {
         setCanales(canalesData.value);
+      } else {
+        setCanales([]);
+        if (estadoHttp(canalesData.reason) !== 401) {
+          setToast({
+            open: true,
+            severity: 'error',
+            message: mensajeDeError(canalesData.reason, 'No se pudo cargar la información de líneas WhatsApp.')
+          });
+        }
       }
 
-      if (usersData.status === 'fulfilled' && Array.isArray(usersData.value)) {
-        setUsuarios(usersData.value as ColaboradorUsuario[]);
-      } else {
-        setUsuarios([
-          { id: 1, nombre: 'Betsabe', apellido: 'Lopez', email: 'jefa.ventas@icays.com', role: 'JEFA_VENTAS' },
-          { id: 2, nombre: 'Marisol', apellido: 'Herrera', email: 'marisol.herrera@icays.com', role: 'EJECUTIVA_VENTAS' },
-          { id: 3, nombre: 'Alejandra', apellido: 'Romero', email: 'alejandra.romero@icays.com', role: 'EJECUTIVA_VENTAS' },
-          { id: 4, nombre: 'Carmen', apellido: 'Morales', email: 'carmen.morales@icays.com', role: 'EJECUTIVA_VENTAS' }
-        ]);
-      }
-    } catch (err) {
-      console.error('Error al cargar información de canales:', err);
-      setToast({
-        open: true,
-        severity: 'error',
-        message: 'No se pudo cargar la información de líneas WhatsApp.'
-      });
+      setUsuarios(
+        usersData.status === 'fulfilled' && Array.isArray(usersData.value)
+          ? (usersData.value as ColaboradorUsuario[])
+          : []
+      );
     } finally {
       setLoading(false);
     }
@@ -268,10 +307,110 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
     }
   };
 
+  const handleAbrirEditar = (canal: WhatsAppCanal): void => {
+    setCanalEditando(canal);
+    setFormEdicion({
+      aliasLinea: canal.aliasLinea || '',
+      numeroTelefono: canal.numeroTelefono || '',
+      phoneNumberId: esPhoneIdReal(canal.phoneNumberId) ? canal.phoneNumberId : '',
+      wabaId: canal.wabaId || '',
+      esLineaDefault: Boolean(canal.esLineaDefault)
+    });
+  };
+
+  const handleGuardarEdicion = async (): Promise<void> => {
+    if (!canalEditando) return;
+
+    const telefono = soloDigitos(formEdicion.numeroTelefono);
+    const phoneId = (formEdicion.phoneNumberId || '').trim();
+    const waba = (formEdicion.wabaId || '').trim();
+    const avisoValidacion = !formEdicion.aliasLinea.trim()
+      ? 'Captura el alias de la línea.'
+      : telefono.length < 10 || telefono.length > 15
+        ? 'El número oficial debe tener 10 dígitos (o incluir la lada de país 52).'
+        : phoneId && !/^\d+$/.test(phoneId)
+          ? 'El Phone Number ID de Meta debe contener solo dígitos.'
+          : waba && !/^\d+$/.test(waba)
+            ? 'El WABA ID debe contener solo dígitos.'
+            : '';
+    if (avisoValidacion) {
+      setToast({ open: true, severity: 'warning', message: avisoValidacion });
+      return;
+    }
+
+    setGuardandoEdicion(true);
+    try {
+      const actualizado = await whatsappService.actualizarCanal(canalEditando.id, {
+        aliasLinea: formEdicion.aliasLinea,
+        numeroTelefono: telefono,
+        phoneNumberId: phoneId || null,
+        wabaId: waba || null,
+        esLineaDefault: Boolean(formEdicion.esLineaDefault)
+      });
+
+      // Solo puede haber una Línea Institucional por Defecto: el backend desmarca las demás.
+      setCanales((prev) =>
+        prev.map((c) =>
+          c.id === actualizado.id
+            ? actualizado
+            : actualizado.esLineaDefault && c.esLineaDefault
+              ? { ...c, esLineaDefault: false }
+              : c
+        )
+      );
+      setToast({
+        open: true,
+        severity: 'success',
+        message: `Línea "${actualizado.aliasLinea}" actualizada correctamente.`
+      });
+      setCanalEditando(null);
+    } catch (err) {
+      if (estadoHttp(err) !== 401) {
+        setToast({ open: true, severity: 'error', message: mensajeDeError(err, 'Error al actualizar la línea.') });
+      }
+    } finally {
+      setGuardandoEdicion(false);
+    }
+  };
+
+  const cambiarEstadoCanal = async (canal: WhatsAppCanal): Promise<void> => {
+    setCambiandoEstadoId(canal.id);
+    try {
+      const actualizado = await whatsappService.toggleActiva(canal.id);
+      setCanales((prev) => prev.map((c) => (c.id === actualizado.id ? actualizado : c)));
+      setToast({
+        open: true,
+        severity: 'success',
+        message: actualizado.activa
+          ? `Línea "${actualizado.aliasLinea}" activada.`
+          : `Línea "${actualizado.aliasLinea}" desactivada.`
+      });
+    } catch (err) {
+      if (estadoHttp(err) !== 401) {
+        setToast({ open: true, severity: 'error', message: mensajeDeError(err, 'Error al cambiar el estado de la línea.') });
+      }
+    } finally {
+      setCambiandoEstadoId(null);
+      setCanalPorDesactivar(null);
+    }
+  };
+
+  // Desactivar pide confirmación (deja de despachar); activar es directo.
+  const handleToggleActiva = (canal: WhatsAppCanal): void => {
+    if (canal.activa === false) {
+      void cambiarEstadoCanal(canal);
+    } else {
+      setCanalPorDesactivar(canal);
+    }
+  };
+
   const conectadasCount = useMemo<number>(
-    () => canales.filter((c) => (c.estatusMeta || '').toUpperCase() === 'CONECTADA').length,
+    () =>
+      canales.filter((c) => c.activa !== false && (c.estatusMeta || '').toUpperCase() === 'CONECTADA').length,
     [canales]
   );
+
+  const totalColumnas = isSuperAdmin ? 6 : 4;
 
   return (
     <div className="cotizaciones-container">
@@ -285,7 +424,9 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
             <h2>Líneas y Canales Oficiales de WhatsApp</h2>
           </div>
           <p className="cotizaciones-subtitulo">
-            Control de números corporativos de ventas, asignación de ejecutivas y línea institucional
+            {isSuperAdmin
+              ? 'Configuración técnica de Meta Cloud API y Línea Institucional de despacho central'
+              : 'Consulta del estatus de las líneas oficiales de WhatsApp'}
             {isSuperAdmin && <strong style={{ color: '#0284c7' }}> • Gobernanza Super Admin</strong>}
           </p>
         </div>
@@ -306,25 +447,33 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
           >
             Actualizar
           </Button>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={() => setModalCrearOpen(true)}
-            startIcon={<PlusIcon />}
-            sx={{
-              backgroundColor: '#0284c7',
-              textTransform: 'none',
-              fontWeight: 700,
-              borderRadius: '8px',
-              padding: '6px 14px',
-              boxShadow: '0 1px 3px rgba(2,132,199,0.3)',
-              '&:hover': { backgroundColor: '#0369a1' }
-            }}
-          >
-            Dar de Alta Nueva Línea
-          </Button>
+          {isSuperAdmin && (
+            <Button
+              variant="contained"
+              size="small"
+              onClick={() => setModalCrearOpen(true)}
+              startIcon={<PlusIcon />}
+              sx={{
+                backgroundColor: '#0284c7',
+                textTransform: 'none',
+                fontWeight: 700,
+                borderRadius: '8px',
+                padding: '6px 14px',
+                boxShadow: '0 1px 3px rgba(2,132,199,0.3)',
+                '&:hover': { backgroundColor: '#0369a1' }
+              }}
+            >
+              Dar de Alta Nueva Línea
+            </Button>
+          )}
         </div>
       </header>
+
+      {!isSuperAdmin && (
+        <Alert severity="info" sx={{ mb: 2, borderRadius: '8px', fontSize: '13px' }}>
+          {MENSAJE_GESTION_TI}
+        </Alert>
+      )}
 
       {/* TARJETA DE CONTROL Y TABLA */}
       <div className="core-panel-card">
@@ -377,20 +526,20 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
                 {isSuperAdmin && <th>ID de Meta (Phone_ID)</th>}
                 <th>Ejecutiva Asignada</th>
                 <th style={{ textAlign: 'center' }}>Estatus Meta</th>
-                <th style={{ textAlign: 'center' }}>Acciones</th>
+                {isSuperAdmin && <th style={{ textAlign: 'center' }}>Acciones</th>}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan={totalColumnas} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
                     <CircularProgress size={24} sx={{ color: '#0284c7', mb: 1 }} />
                     <div>Cargando canales de WhatsApp...</div>
                   </td>
                 </tr>
               ) : canalesFiltrados.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
+                  <td colSpan={totalColumnas} style={{ padding: '36px', textAlign: 'center', color: '#94a3b8' }}>
                     No se encontraron líneas de WhatsApp con los filtros seleccionados.
                   </td>
                 </tr>
@@ -453,18 +602,36 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
                       {/* ID de Meta (Visible únicamente en Core Control para Super Admin) */}
                       {isSuperAdmin && (
                         <td>
-                          <code
-                            style={{
-                              fontFamily: 'Consolas, monospace',
-                              fontSize: '12px',
-                              color: '#475569',
-                              backgroundColor: '#f1f5f9',
-                              padding: '2px 6px',
-                              borderRadius: '4px'
-                            }}
-                          >
-                            {canal.phoneNumberId || '—'}
-                          </code>
+                          {esPhoneIdReal(canal.phoneNumberId) ? (
+                            <code
+                              style={{
+                                fontFamily: 'Consolas, monospace',
+                                fontSize: '12px',
+                                color: '#475569',
+                                backgroundColor: '#f1f5f9',
+                                padding: '2px 6px',
+                                borderRadius: '4px'
+                              }}
+                            >
+                              {canal.phoneNumberId}
+                            </code>
+                          ) : (
+                            <span
+                              title={canal.phoneNumberId || undefined}
+                              style={{
+                                display: 'inline-block',
+                                backgroundColor: '#fef3c7',
+                                color: '#92400e',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                padding: '2px 8px',
+                                borderRadius: '6px',
+                                border: '1px solid #fde68a'
+                              }}
+                            >
+                              Pendiente de configurar
+                            </span>
+                          )}
                         </td>
                       )}
 
@@ -518,7 +685,11 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
 
                       {/* Estatus Meta */}
                       <td style={{ textAlign: 'center' }}>
-                        {estaConectada ? (
+                        {canal.activa === false ? (
+                          <span className="status-cot" style={{ fontSize: '10.5px', backgroundColor: '#f1f5f9', color: '#64748b' }}>
+                            ● Inactiva
+                          </span>
+                        ) : estaConectada ? (
                           <span className="status-cot aprobada" style={{ fontSize: '10.5px' }}>
                             ● Conectada
                           </span>
@@ -529,31 +700,75 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
                         )}
                       </td>
 
-                      {/* Acción: Reasignar */}
-                      <td style={{ textAlign: 'center' }}>
-                        <Button
-                          variant="outlined"
-                          size="small"
-                          onClick={() => handleAbrirReasignar(canal)}
-                          startIcon={<RefreshIcon />}
-                          sx={{
-                            textTransform: 'none',
-                            fontWeight: 700,
-                            fontSize: '11.5px',
-                            color: '#0284c7',
-                            borderColor: '#bae6fd',
-                            backgroundColor: '#f0f9ff',
-                            borderRadius: '7px',
-                            padding: '3px 10px',
-                            '&:hover': {
-                              backgroundColor: '#e0f2fe',
-                              borderColor: '#0284c7'
-                            }
-                          }}
-                        >
-                          Reasignar
-                        </Button>
-                      </td>
+                      {/* Acciones técnicas: solo TI / Super Admin */}
+                      {isSuperAdmin && (
+                        <td style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <Button
+                              variant="contained"
+                              size="small"
+                              onClick={() => handleAbrirEditar(canal)}
+                              startIcon={<EditIcon />}
+                              sx={{
+                                textTransform: 'none',
+                                fontWeight: 700,
+                                fontSize: '11.5px',
+                                backgroundColor: '#0284c7',
+                                borderRadius: '7px',
+                                padding: '3px 10px',
+                                boxShadow: 'none',
+                                '&:hover': { backgroundColor: '#0369a1' }
+                              }}
+                            >
+                              Editar / Configurar Meta
+                            </Button>
+                            <Button
+                              variant="outlined"
+                              size="small"
+                              onClick={() => handleAbrirReasignar(canal)}
+                              startIcon={<RefreshIcon />}
+                              sx={{
+                                textTransform: 'none',
+                                fontWeight: 700,
+                                fontSize: '11.5px',
+                                color: '#0284c7',
+                                borderColor: '#bae6fd',
+                                backgroundColor: '#f0f9ff',
+                                borderRadius: '7px',
+                                padding: '3px 10px',
+                                '&:hover': {
+                                  backgroundColor: '#e0f2fe',
+                                  borderColor: '#0284c7'
+                                }
+                              }}
+                            >
+                              Reasignar
+                            </Button>
+                            <Button
+                              variant="outlined"
+                              size="small"
+                              disabled={cambiandoEstadoId === canal.id}
+                              onClick={() => handleToggleActiva(canal)}
+                              sx={{
+                                textTransform: 'none',
+                                fontWeight: 700,
+                                fontSize: '11.5px',
+                                borderRadius: '7px',
+                                padding: '3px 10px',
+                                ...(canal.activa === false
+                                  ? { color: '#15803d', borderColor: '#86efac', backgroundColor: '#f0fdf4' }
+                                  : { color: '#b91c1c', borderColor: '#fecaca', backgroundColor: '#fef2f2' })
+                              }}
+                            >
+                              {cambiandoEstadoId === canal.id
+                                ? 'Guardando...'
+                                : canal.activa === false
+                                  ? 'Activar'
+                                  : 'Desactivar'}
+                            </Button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
@@ -709,7 +924,7 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
 
             {/* Configuración técnica avanzada solo para Super Admin / TI */}
             {isSuperAdmin && (
-              <details style={{ marginTop: '4px', padding: '10px 12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <details open style={{ marginTop: '4px', padding: '10px 12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                 <summary style={{ fontSize: '12px', fontWeight: 700, color: '#0369a1', cursor: 'pointer' }}>
                   ⚙️ Parámetros Técnicos de Meta (Opcional / Super Admin TI)
                 </summary>
@@ -756,7 +971,8 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
               }
               label={
                 <span style={{ fontSize: '12.5px', color: '#334155' }}>
-                  Marcar como <strong>Línea Institucional por Defecto</strong> (respaldo si una ejecutiva no tiene línea propia).
+                  <strong>Línea Institucional por Defecto (Despacho Central)</strong>: las cotizaciones de las
+                  ejecutivas sin línea propia salen por aquí.
                 </span>
               }
             />
@@ -786,6 +1002,178 @@ export default function JefaCanalesWhatsApp({ isSuperAdmin = false }: JefaCanale
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* MODAL DE EDICIÓN TÉCNICA (SOLO TI) */}
+      {isSuperAdmin && (
+        <Dialog
+          open={Boolean(canalEditando)}
+          onClose={() => {
+            if (!guardandoEdicion) setCanalEditando(null);
+          }}
+          maxWidth="sm"
+          fullWidth
+          slotProps={{
+            paper: {
+              sx: { borderRadius: '12px', padding: '4px' }
+            }
+          }}
+        >
+          <DialogTitle sx={{ fontWeight: 800, color: '#0f172a', fontSize: '17px' }}>
+            ⚙️ Editar / Configurar Línea en Meta
+          </DialogTitle>
+          <DialogContent dividers>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {canalEditando && !esPhoneIdReal(canalEditando.phoneNumberId) && (
+                <Alert severity="warning" sx={{ borderRadius: '8px', fontSize: '12.5px' }}>
+                  Esta línea aún no tiene el Phone Number ID real de Meta. Captúralo para poder despachar
+                  cotizaciones desde ella.
+                </Alert>
+              )}
+
+              <TextField
+                label="Alias de la Línea *"
+                placeholder="Ej. ICAYS Cotizaciones Oficial"
+                size="small"
+                fullWidth
+                value={formEdicion.aliasLinea}
+                onChange={(e) => setFormEdicion({ ...formEdicion, aliasLinea: e.target.value })}
+                disabled={guardandoEdicion}
+              />
+
+              <TextField
+                label="Número Oficial *"
+                placeholder="Ej. 4421234567 o 524421234567"
+                helperText="10 dígitos o con lada de país 52."
+                size="small"
+                fullWidth
+                value={formEdicion.numeroTelefono}
+                onChange={(e) => setFormEdicion({ ...formEdicion, numeroTelefono: e.target.value })}
+                disabled={guardandoEdicion}
+                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+              />
+
+              <TextField
+                label="Phone Number ID de Meta"
+                placeholder="Ej. 1500177026510477"
+                helperText="El ID que entrega Meta Business Manager para este número. Si lo dejas vacío se conserva el actual."
+                size="small"
+                fullWidth
+                value={formEdicion.phoneNumberId || ''}
+                onChange={(e) => setFormEdicion({ ...formEdicion, phoneNumberId: e.target.value })}
+                disabled={guardandoEdicion}
+                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+              />
+
+              <TextField
+                label="WABA ID"
+                placeholder="Ej. 109827364512398"
+                helperText="WhatsApp Business Account ID (opcional)."
+                size="small"
+                fullWidth
+                value={formEdicion.wabaId || ''}
+                onChange={(e) => setFormEdicion({ ...formEdicion, wabaId: e.target.value })}
+                disabled={guardandoEdicion}
+                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+              />
+
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={Boolean(formEdicion.esLineaDefault)}
+                    onChange={(e) => setFormEdicion({ ...formEdicion, esLineaDefault: e.target.checked })}
+                    color="primary"
+                    disabled={guardandoEdicion}
+                  />
+                }
+                label={
+                  <span style={{ fontSize: '12.5px', color: '#334155' }}>
+                    <strong>Línea Institucional por Defecto (Despacho Central)</strong>
+                  </span>
+                }
+              />
+              {formEdicion.esLineaDefault && !canalEditando?.esLineaDefault && (
+                <div style={{ fontSize: '12px', color: '#92400e', marginTop: '-6px' }}>
+                  La línea default actual dejará de serlo: solo puede haber una Línea Institucional.
+                </div>
+              )}
+              {canalEditando?.activa === false && formEdicion.esLineaDefault && (
+                <div style={{ fontSize: '12px', color: '#b91c1c' }}>
+                  Esta línea está inactiva: actívala para que las cotizaciones salgan por ella.
+                </div>
+              )}
+            </div>
+          </DialogContent>
+          <DialogActions style={{ padding: '14px 18px' }}>
+            <Button
+              onClick={() => setCanalEditando(null)}
+              disabled={guardandoEdicion}
+              sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600 }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="contained"
+              onClick={handleGuardarEdicion}
+              disabled={guardandoEdicion}
+              sx={{
+                backgroundColor: '#0284c7',
+                textTransform: 'none',
+                fontWeight: 700,
+                borderRadius: '8px',
+                '&:hover': { backgroundColor: '#0369a1' }
+              }}
+            >
+              {guardandoEdicion ? 'Guardando...' : 'Guardar Configuración'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+
+      {/* CONFIRMACIÓN PARA DESACTIVAR (SOLO TI) */}
+      {isSuperAdmin && (
+        <Dialog
+          open={Boolean(canalPorDesactivar)}
+          onClose={() => {
+            if (cambiandoEstadoId === null) setCanalPorDesactivar(null);
+          }}
+          maxWidth="xs"
+          fullWidth
+          slotProps={{
+            paper: {
+              sx: { borderRadius: '12px', padding: '4px' }
+            }
+          }}
+        >
+          <DialogTitle sx={{ fontWeight: 800, color: '#0f172a', fontSize: '16px' }}>
+            ¿Desactivar la línea "{canalPorDesactivar?.aliasLinea}"?
+          </DialogTitle>
+          <DialogContent dividers>
+            <div style={{ fontSize: '13px', color: '#334155', lineHeight: 1.5 }}>
+              {canalPorDesactivar?.esLineaDefault
+                ? 'Es la Línea Institucional por Defecto. Mientras esté desactivada, las cotizaciones de las ejecutivas sin línea propia no se podrán enviar por WhatsApp.'
+                : 'Las cotizaciones dejarán de salir por esta línea; las de su titular usarán la Línea Institucional por Defecto.'}
+            </div>
+          </DialogContent>
+          <DialogActions style={{ padding: '14px 18px' }}>
+            <Button
+              onClick={() => setCanalPorDesactivar(null)}
+              disabled={cambiandoEstadoId !== null}
+              sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600 }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="contained"
+              color="error"
+              onClick={() => canalPorDesactivar && cambiarEstadoCanal(canalPorDesactivar)}
+              disabled={cambiandoEstadoId !== null}
+              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px' }}
+            >
+              {cambiandoEstadoId !== null ? 'Desactivando...' : 'Desactivar línea'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
 
       <Snackbar
         open={toast.open}

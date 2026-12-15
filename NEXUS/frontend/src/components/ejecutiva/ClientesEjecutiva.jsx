@@ -1,19 +1,30 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import SvgIcon from '@mui/material/SvgIcon';
 import Tooltip from '@mui/material/Tooltip';
+import CircularProgress from '@mui/material/CircularProgress';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
 import EjecutivaNav from './EjecutivaNav';
 import ClienteDrawer from './ClienteDrawer';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
 import { useClientes } from '../../hooks/useClientes';
+import { extraerDatosCsf } from '../../services/clientService';
+import {
+  clienteAFormulario,
+  esRolConAccesoGlobal,
+  fusionarDatosCsf,
+  motivosExpedienteIncompleto,
+  validarArchivoCsf,
+} from '../../services/csfClienteMapper';
 
-// Icono Material: Cargar Documento / PDF (CSF)
+// Icono Material: Subir archivo (documento con flecha) para la Constancia Fiscal (CSF)
 function UploadPdfIcon(props) {
   return (
-    <SvgIcon {...props} sx={{ fontSize: 17 }}>
-      <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" />
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11zM8 15.01l1.41 1.41L11 14.84V19h2v-4.16l1.59 1.59L16 15.01 12.01 11z" />
     </SvgIcon>
   );
 }
@@ -75,8 +86,98 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
   const [editingCell, setEditingCell] = useState({ id: null, field: null });
   const [editValue, setEditValue] = useState('');
 
+  // Lectura de la Constancia de Situación Fiscal (CSF) desde la fila de un cliente
+  const csfInputRef = useRef(null);
+  const clienteCsfRef = useRef(null);
+  const [procesandoCsfId, setProcesandoCsfId] = useState(null);
+  // { cliente, formulario, camposActualizados, avisoRfc, rfcSoloLectura } mientras se edita con la CSF
+  const [edicionCsf, setEdicionCsf] = useState(null);
+  const [aviso, setAviso] = useState(null); // { severity, mensaje }
+
+  const puedeCambiarRfc = esRolConAccesoGlobal(user?.rol || user?.role);
+
   // Conexión con el Hook del Backend
   const { clientes, loading, error, createCliente, updateCliente, deleteCliente, loadClientes } = useClientes();
+
+  const abrirAlta = () => {
+    setEdicionCsf(null);
+    setOpenDrawer(true);
+  };
+
+  // `edicionCsf` se conserva hasta la siguiente apertura para que el título no cambie
+  // durante la animación de cierre; `abrirAlta` y la carga de CSF lo reemplazan.
+  const cerrarDrawer = () => {
+    setOpenDrawer(false);
+  };
+
+  const handleClickSubirCsf = (cliente) => {
+    if (procesandoCsfId) return;
+    clienteCsfRef.current = cliente;
+    if (csfInputRef.current) {
+      csfInputRef.current.value = '';
+      csfInputRef.current.click();
+    }
+  };
+
+  // 1) Valida el PDF, 2) lo lee en el backend, 3) abre el drawer en edición con la fusión segura.
+  const handleArchivoCsf = async (e) => {
+    const file = e.target.files?.[0];
+    const cliente = clienteCsfRef.current;
+    if (csfInputRef.current) csfInputRef.current.value = '';
+    if (!file || !cliente) return;
+
+    const errorArchivo = validarArchivoCsf(file);
+    if (errorArchivo) {
+      setAviso({ severity: 'error', mensaje: errorArchivo });
+      return;
+    }
+
+    setProcesandoCsfId(cliente.id);
+    try {
+      const datos = await extraerDatosCsf(file);
+      const formularioActual = clienteAFormulario(cliente);
+      const fusion = fusionarDatosCsf(formularioActual, datos, { puedeCambiarRfc });
+      setEdicionCsf({
+        cliente,
+        formulario: fusion.formulario,
+        camposActualizados: fusion.camposActualizados,
+        avisoRfc: fusion.rfcNoCoincide
+          ? {
+              rfcCsf: fusion.rfcNoCoincide,
+              rfcExpediente: formularioActual.rfc,
+              conservado: fusion.rfcConservado,
+            }
+          : null,
+        rfcSoloLectura: !puedeCambiarRfc && Boolean(formularioActual.rfc.trim()),
+      });
+      setOpenDrawer(true);
+    } catch (err) {
+      // 401: el aviso global de sesión expirada ya se encarga. 400: mensaje exacto del backend.
+      if (err?.status !== 401) {
+        setAviso({
+          severity: 'error',
+          mensaje: err?.message || 'No se pudo procesar la Constancia de Situación Fiscal.',
+        });
+      }
+    } finally {
+      setProcesandoCsfId(null);
+    }
+  };
+
+  // El drawer espera una promesa: si falla, se queda abierto y muestra el error.
+  const handleGuardarDrawer = async (datos) => {
+    if (edicionCsf) {
+      const { cliente } = edicionCsf;
+      await updateCliente(cliente.id, { ...cliente, ...datos });
+      const clave = cliente.claveCliente ? ` ${cliente.claveCliente}` : '';
+      setAviso({
+        severity: 'success',
+        mensaje: `Expediente${clave} actualizado con los datos de la Constancia Fiscal.`,
+      });
+      return;
+    }
+    await createCliente(datos);
+  };
 
   // Helper para leer propiedades tanto en camelCase (Spring Boot) como en snake_case
   const getFieldValue = (cliente, field) => {
@@ -241,7 +342,7 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
               variant="contained"
               className="btn-agregar-cliente"
               startIcon={<PersonAddIcon />}
-              onClick={() => setOpenDrawer(true)}
+              onClick={abrirAlta}
             >
               Nuevo cliente
             </Button>
@@ -270,7 +371,7 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
                 <col style={{ width: '200px' }} />
                 <col style={{ width: '160px' }} />
                 <col style={{ width: '100px' }} />
-                <col style={{ width: '120px' }} />
+                <col style={{ width: '136px' }} />
               </colgroup>
               <thead>
                 <tr>
@@ -309,12 +410,27 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
                     </td>
                   </tr>
                 ) : (
-                  clientes.map((c) => (
+                  clientes.map((c) => {
+                    const motivosIncompleto = motivosExpedienteIncompleto(c);
+                    const procesandoEste = procesandoCsfId === c.id;
+                    return (
                     <tr key={c.id}>
                       <td className="read-only-cell" style={{ fontWeight: 700, color: '#0033a0' }}>
                         {getFieldValue(c, 'clave_cliente') || c.claveCliente || '—'}
                       </td>
-                      <td>{renderCell(c, 'razon_social')}</td>
+                      <td>
+                        <div className="celda-razon-social">
+                          {renderCell(c, 'razon_social')}
+                          {motivosIncompleto.length > 0 && (
+                            <Tooltip
+                              arrow
+                              title={`${motivosIncompleto.join(' · ')}. Usa el ícono de Constancia Fiscal en Acciones para completarlo.`}
+                            >
+                              <span className="badge-sin-csf">Sin CSF / Incompleto</span>
+                            </Tooltip>
+                          )}
+                        </div>
+                      </td>
                       <td className="read-only-cell">{c.rfc}</td>
                       <td>{renderCell(c, 'regimen_fiscal')}</td>
                       <td>{renderCell(c, 'curp')}</td>
@@ -333,6 +449,19 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
                       <td>{renderCell(c, 'pais')}</td>
                       <td>
                         <div className="table-actions">
+                          <Tooltip title="Subir Constancia Fiscal (CSF PDF)" arrow>
+                            <span>
+                              <IconButton
+                                size="small"
+                                className="table-btn csf-btn"
+                                aria-label={`Subir Constancia Fiscal de ${getFieldValue(c, 'razon_social') || 'este cliente'}`}
+                                onClick={() => handleClickSubirCsf(c)}
+                                disabled={Boolean(procesandoCsfId)}
+                              >
+                                {procesandoEste ? <CircularProgress size={16} /> : <UploadPdfIcon />}
+                              </IconButton>
+                            </span>
+                          </Tooltip>
                           <Tooltip title="Generar enlace VEF-20" arrow>
                             <IconButton size="small" className="table-btn link-btn">
                               <LinkIcon />
@@ -350,7 +479,8 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -432,22 +562,45 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
           </div>
         )}
 
-        {/* Drawer Lateral para Alta de Clientes */}
+        {/* Input oculto: PDF de la Constancia de Situación Fiscal para el cliente de la fila */}
+        <input
+          type="file"
+          ref={csfInputRef}
+          accept="application/pdf,.pdf"
+          onChange={handleArchivoCsf}
+          style={{ display: 'none' }}
+        />
+
+        {/* Drawer Lateral: alta de clientes o actualización del expediente con la CSF */}
         <ClienteDrawer
           open={openDrawer}
-          onClose={() => setOpenDrawer(false)}
+          onClose={cerrarDrawer}
           clientesExistentes={clientes}
-          onSave={async (nuevo) => {
-            try {
-              await createCliente(nuevo);
-              setOpenDrawer(false);
-            } catch (err) {
-              console.error('Error al guardar cliente:', err);
-              alert('Error al registrar cliente: ' + (err.message || 'Error en el servidor'));
-            }
-          }}
+          initialData={edicionCsf?.formulario ?? null}
+          camposCsfIniciales={edicionCsf?.camposActualizados}
+          avisoRfcCsf={edicionCsf?.avisoRfc ?? null}
+          rfcSoloLectura={edicionCsf?.rfcSoloLectura ?? false}
+          onSave={handleGuardarDrawer}
         />
-        
+
+        <Snackbar
+          open={Boolean(aviso)}
+          autoHideDuration={aviso?.severity === 'success' ? 6000 : 9000}
+          onClose={(_, reason) => reason !== 'clickaway' && setAviso(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        >
+          {aviso ? (
+            <Alert
+              severity={aviso.severity}
+              variant="filled"
+              onClose={() => setAviso(null)}
+              sx={{ maxWidth: 560 }}
+            >
+              {aviso.mensaje}
+            </Alert>
+          ) : undefined}
+        </Snackbar>
+
       </main>
     </div>
     

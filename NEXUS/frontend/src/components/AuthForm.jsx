@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Button from '@mui/material/Button';
@@ -83,11 +83,17 @@ function EyeOffIcon(props) {
   );
 }
 
-export default function AuthForm({ onLoginSuccess, setFeedback }) {
+export default function AuthForm({ onLoginSuccess, setFeedback, initialError = '' }) {
   const [formData, setFormData] = useState({ email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState(initialError);
+
+  useEffect(() => {
+    if (initialError) {
+      setErrorMsg(initialError);
+    }
+  }, [initialError]);
 
   // Estados para el Dialog de recuperación de contraseña
   const [openForgotDialog, setOpenForgotDialog] = useState(false);

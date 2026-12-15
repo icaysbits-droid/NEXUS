@@ -1,4 +1,5 @@
 import { API_COTIZACION_URL } from './api';
+import { manejarErrorHttp } from './sesionService';
 
 // Helper para obtener los headers con el JWT activo
 const getAuthHeaders = () => {
@@ -20,12 +21,7 @@ export const getCotizaciones = async () => {
   });
 
   if (!response.ok) {
-    let errorMsg = `Error al consultar cotizaciones (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al consultar cotizaciones (${response.status})`);
   }
 
   return await response.json();
@@ -61,12 +57,7 @@ export const createCotizacion = async (cotizacionRequest) => {
   });
 
   if (!response.ok) {
-    let errorMsg = `Error al registrar la cotización (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al registrar la cotización (${response.status})`);
   }
 
   return await response.json();
@@ -84,12 +75,7 @@ export const updateCotizacion = async (id, cotizacionRequest) => {
   });
 
   if (!response.ok) {
-    let errorMsg = `Error al actualizar la cotización (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al actualizar la cotización (${response.status})`);
   }
 
   return await response.json();
@@ -108,12 +94,7 @@ export const autorizarCotizacion = async (id, aprobar = true) => {
   });
 
   if (!response.ok) {
-    let errorMsg = `Error al procesar la autorización (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al procesar la autorización (${response.status})`);
   }
 
   return await response.json();
@@ -130,12 +111,7 @@ export const deleteCotizacion = async (id) => {
   });
 
   if (!response.ok) {
-    let errorMsg = `Error al eliminar la cotización (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al eliminar la cotización (${response.status})`);
   }
 
   return await response.json();

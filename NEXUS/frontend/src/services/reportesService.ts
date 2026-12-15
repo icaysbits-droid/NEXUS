@@ -1,5 +1,6 @@
 import { API_COTIZACION_URL } from './api';
 import { getActiveSession } from './auth';
+import { HttpError, manejarErrorHttp } from './sesionService';
 import type { ReporteTrazabilidad, ReporteTrazabilidadParams } from '../types/firmas';
 
 export class ReporteApiError extends Error {
@@ -23,15 +24,6 @@ const getAuthHeaders = (): Record<string, string> => {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {})
   };
-};
-
-const parseErrorMessage = async (res: Response, fallback: string): Promise<string> => {
-  try {
-    const errJson = (await res.json()) as { error?: string; message?: string; mensaje?: string };
-    return errJson.error || errJson.message || errJson.mensaje || fallback;
-  } catch {
-    return fallback;
-  }
 };
 
 /**
@@ -65,16 +57,22 @@ export async function obtenerReporteTrazabilidad(
   });
 
   if (!res.ok) {
-    if (res.status === 403) {
-      throw new ReporteApiError(
-        'Solo Jefa de Ventas / Administración pueden generar reportes con firmas.',
-        403
-      );
+    const fallback =
+      res.status === 403
+        ? 'Solo Jefa de Ventas / Administración pueden generar reportes con firmas.'
+        : `Error al consultar reporte de trazabilidad (${res.status})`;
+    try {
+      await manejarErrorHttp(res, fallback);
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : res.status;
+      const message =
+        status === 403
+          ? 'Solo Jefa de Ventas / Administración pueden generar reportes con firmas.'
+          : err instanceof Error
+            ? err.message
+            : fallback;
+      throw new ReporteApiError(message, status);
     }
-    throw new ReporteApiError(
-      await parseErrorMessage(res, `Error al consultar reporte de trazabilidad (${res.status})`),
-      res.status
-    );
   }
 
   return (await res.json()) as ReporteTrazabilidad;

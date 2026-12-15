@@ -186,6 +186,101 @@
   padding-right: 0;
 }
 
+/* Desplegable "Supervisión" con sus bandejas (NavSupervisionDesplegable) */
+.nav-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-item.nav-item-padre {
+  justify-content: space-between;
+}
+
+.ejecutiva-sidebar.collapsed .nav-item.nav-item-padre {
+  justify-content: center;
+}
+
+.nav-item-padre-contenido {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nav-item.padre-activo {
+  background-color: rgba(2, 132, 199, 0.18);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.nav-chevron {
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.nav-chevron.abierto {
+  transform: rotate(180deg);
+}
+
+.nav-sublista {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 20px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.nav-subitem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.nav-subitem:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.nav-subitem:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.nav-subitem.active {
+  background: linear-gradient(90deg, #0284c7 0%, #0369a1 100%);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.35);
+}
+
+.nav-subitem-badge {
+  background-color: #f59e0b;
+  color: #0f172a;
+  font-weight: 800;
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 1px 7px;
+  line-height: 1.4;
+}
+
+.nav-subitem-badge.cero {
+  background-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
 /* Usuario en la parte inferior del sidebar */
 .sidebar-footer {
   padding-top: 12px;
@@ -243,6 +338,14 @@
   font-size: 11px;
   color: #38bdf8;
   font-weight: 600;
+}
+
+/* Correo de la sesión en el pie del menú (se recorta si es muy largo) */
+.user-email {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .logout-icon-btn {

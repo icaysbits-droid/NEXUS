@@ -1,4 +1,5 @@
 import { API_CLIENTES_URL } from './api';
+import { manejarErrorHttp } from './sesionService';
 
 // Helper para obtener los headers con el JWT activo
 const getAuthHeaders = () => {
@@ -17,12 +18,7 @@ export const getClientes = async () => {
     headers: getAuthHeaders()
   });
   if (!response.ok) {
-    let errorMsg = `Error al consultar clientes (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al consultar clientes (${response.status})`);
   }
   return await response.json();
 };
@@ -35,12 +31,7 @@ export const createCliente = async (cliente) => {
     body: JSON.stringify(cliente)
   });
   if (!response.ok) {
-    let errorMsg = `Error al registrar el cliente (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al registrar el cliente (${response.status})`);
   }
   return await response.json();
 };
@@ -53,12 +44,7 @@ export const updateCliente = async (id, cliente) => {
     body: JSON.stringify(cliente)
   });
   if (!response.ok) {
-    let errorMsg = `Error al actualizar el cliente (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al actualizar el cliente (${response.status})`);
   }
   return await response.json();
 };
@@ -70,12 +56,7 @@ export const deleteCliente = async (id) => {
     headers: getAuthHeaders()
   });
   if (!response.ok) {
-    let errorMsg = `Error al eliminar el cliente (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al eliminar el cliente (${response.status})`);
   }
   return await response.json();
 };
@@ -95,12 +76,7 @@ export const extraerDatosCsf = async (archivoPdf) => {
   });
 
   if (!response.ok) {
-    let errorMsg = `Error al procesar la CSF (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al procesar la CSF (${response.status})`);
   }
 
   return await response.json();

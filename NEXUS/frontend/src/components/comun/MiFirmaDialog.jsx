@@ -38,7 +38,8 @@ export default function MiFirmaDialog({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState(null);
 
-  const tieneFirma = Boolean(user?.tieneFirmaRegistrada);
+  const tieneFirma = user?.tieneFirmaRegistrada === true;
+  const firmaDesconocida = user?.tieneFirmaRegistrada === undefined || user?.tieneFirmaRegistrada === null;
   const nombreCompleto = `${user?.nombre || ''} ${user?.apellido || ''}`.trim() || user?.email || 'Usuario';
 
   const cerrar = () => {
@@ -139,12 +140,20 @@ export default function MiFirmaDialog({
                 fontWeight: 700,
                 padding: '4px 10px',
                 borderRadius: '999px',
-                backgroundColor: tieneFirma ? '#dcfce7' : '#fef3c7',
-                color: tieneFirma ? '#166534' : '#b45309',
-                border: tieneFirma ? '1px solid #86efac' : '1px solid #fcd34d'
+                backgroundColor: tieneFirma ? '#dcfce7' : firmaDesconocida ? '#f1f5f9' : '#fef3c7',
+                color: tieneFirma ? '#166534' : firmaDesconocida ? '#475569' : '#b45309',
+                border: tieneFirma
+                  ? '1px solid #86efac'
+                  : firmaDesconocida
+                    ? '1px solid #cbd5e1'
+                    : '1px solid #fcd34d'
               }}
             >
-              {tieneFirma ? 'Firma registrada en el servidor' : 'Sin firma registrada'}
+              {tieneFirma
+                ? 'Firma registrada en el servidor'
+                : firmaDesconocida
+                  ? 'Estado de firma no verificado'
+                  : 'Sin firma registrada'}
             </span>
           </div>
 

@@ -497,7 +497,9 @@ export default function JefaEjecutivasManager() {
                 <th>Correo</th>
                 <th>Revisión Cruzada (Revisa a)</th>
                 <th>Línea Oficial WhatsApp</th>
-                <th>Teléfono Contacto</th>
+                <th title="Teléfono de la ejecutiva para contacto y seguimiento con clientes (puede ser su WhatsApp Business). Las cotizaciones se envían desde la Línea Institucional.">
+                  Teléfono Contacto (seguimiento)
+                </th>
                 <th style={{ textAlign: 'center' }}>Estatus</th>
                 <th style={{ textAlign: 'center' }}>Acciones</th>
               </tr>

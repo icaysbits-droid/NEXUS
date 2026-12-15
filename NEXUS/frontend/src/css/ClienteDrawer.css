@@ -181,3 +181,41 @@
 .btn-drawer-submit:hover {
   background-color: #002677 !important;
 }
+
+/* =========================================================
+   CSF: resultado de la lectura y campos actualizados
+   ========================================================= */
+.drawer-csf-resultado {
+  font-size: 12.5px;
+}
+
+.drawer-csf-resultado-campos {
+  margin-top: 6px;
+  font-weight: 700;
+  color: #075985;
+}
+
+.drawer-textfield.campo-csf-actualizado .MuiOutlinedInput-root {
+  background-color: #f0fdf4;
+}
+
+.drawer-textfield.campo-csf-actualizado .MuiOutlinedInput-notchedOutline {
+  border-color: #22c55e !important;
+  border-width: 1.5px;
+}
+
+.drawer-textfield.campo-csf-actualizado .MuiFormHelperText-root {
+  margin-left: 2px;
+}
+
+.badge-csf-actualizado {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background-color: #dcfce7;
+  color: #15803d;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}

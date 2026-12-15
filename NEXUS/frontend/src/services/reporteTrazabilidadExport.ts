@@ -1,4 +1,8 @@
 import type { FilaTrazabilidad, ReporteTrazabilidad } from '../types/firmas';
+import {
+  formatearFecha as formatearFechaLocal,
+  formatearFechaHora as formatearFechaHoraLocal
+} from './fechaService';
 
 export interface RendimientoEjecutivaKpi {
   nombre: string;
@@ -56,22 +60,73 @@ export function escapeHtml(val: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-const formatearFecha = (iso?: string | null): string => {
-  if (!iso) return 'Sin fecha registrada';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('es-MX', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  });
+const formatearFecha = (iso?: string | null): string =>
+  formatearFechaLocal(iso, undefined, 'Sin fecha registrada');
+
+const formatearFechaHora = (iso?: string | null): string =>
+  formatearFechaHoraLocal(iso, 'Sin fecha registrada');
+
+// Lenguaje de la empresa: Elaboró / Revisó / Autorizó. El dictamen APROBADA se muestra como REVISADA.
+const ETIQUETAS_DICTAMEN_REVISION: Record<string, string> = {
+  APROBADA: 'REVISADA',
+  CON_OBSERVACIONES: 'CON OBSERVACIONES',
+  EN_REVISION: 'EN REVISIÓN',
+  PENDIENTE_REVISION: 'PENDIENTE DE REVISIÓN'
 };
 
-const formatearFechaHora = (iso?: string | null): string => {
-  if (!iso) return 'Sin fecha registrada';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('es-MX');
+const etiquetaDictamen = (dictamen?: string | null): string | null => {
+  if (!dictamen) return null;
+  const clave = dictamen.trim().toUpperCase();
+  return ETIQUETAS_DICTAMEN_REVISION[clave] || clave.replace(/_/g, ' ');
+};
+
+const calcularDimensionFirmaExcel = (
+  dataUrl: string,
+  maxW = 115,
+  maxH = 38
+): Promise<{ width: number; height: number }> =>
+  new Promise((resolve) => {
+    if (typeof Image === 'undefined') {
+      resolve({ width: maxW, height: maxH });
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      const natW = img.naturalWidth || maxW;
+      const natH = img.naturalHeight || maxH;
+      const scale = Math.min(maxW / natW, maxH / natH);
+      resolve({
+        width: Math.max(24, Math.round(natW * scale)),
+        height: Math.max(14, Math.round(natH * scale))
+      });
+    };
+    img.onerror = () => resolve({ width: maxW, height: maxH });
+    img.src = dataUrl;
+  });
+
+const reconciliarKpisConFilas = (
+  stats: KpisPeriodoStats,
+  filas: FilaTrazabilidad[] = []
+): KpisPeriodoStats => {
+  if (!Array.isArray(filas)) return stats;
+  const totalCotizacionesPeriodo = filas.length;
+  const totalCotizado = filas.reduce((acc, f) => acc + Number(f.montoTotal || 0), 0);
+  const aprobadasList = filas.filter((f) => (f.estatus || '').toUpperCase() === 'APROBADA');
+  const aprobadas = aprobadasList.length;
+  const montoAprobado = aprobadasList.reduce((acc, f) => acc + Number(f.montoTotal || 0), 0);
+  const pendientes = filas.filter((f) => (f.estatus || '').toUpperCase() === 'PENDIENTE').length;
+  const tasaConversion =
+    totalCotizacionesPeriodo > 0 ? (aprobadas / totalCotizacionesPeriodo) * 100 : 0;
+
+  return {
+    ...stats,
+    totalCotizado,
+    montoAprobado,
+    totalCotizacionesPeriodo,
+    aprobadas,
+    pendientes,
+    tasaConversion
+  };
 };
 
 const extraerExtensionDataUrl = (dataUrl: string): 'png' | 'jpeg' | null => {
@@ -111,6 +166,7 @@ export async function exportarExcelTrazabilidad({
   stats,
   reporte
 }: ExportarTrazabilidadParams): Promise<void> {
+  const statsReconciliados = reconciliarKpisConFilas(stats, reporte.filas || []);
   const ExcelJSModule = await import('exceljs');
   const ExcelJS = ExcelJSModule.default || ExcelJSModule;
 
@@ -152,13 +208,13 @@ export async function exportarExcelTrazabilidad({
   });
 
   const kpiValues = wsResumen.addRow([
-    stats.totalCotizado,
-    stats.montoAprobado,
-    stats.totalCotizacionesPeriodo,
-    stats.aprobadas,
-    stats.pendientes,
-    stats.tasaConversion / 100,
-    stats.clientesActivos
+    statsReconciliados.totalCotizado,
+    statsReconciliados.montoAprobado,
+    statsReconciliados.totalCotizacionesPeriodo,
+    statsReconciliados.aprobadas,
+    statsReconciliados.pendientes,
+    statsReconciliados.tasaConversion / 100,
+    statsReconciliados.clientesActivos
   ]);
   kpiValues.getCell(1).numFmt = currencyFmt;
   kpiValues.getCell(2).numFmt = currencyFmt;
@@ -215,7 +271,7 @@ export async function exportarExcelTrazabilidad({
     'Monto',
     'Estatus',
     'Elaboró (Firma 1)',
-    'Supervisó (Revisión cruzada)',
+    'Revisó (Revisión cruzada)',
     'Autorizó (Firma 2)'
   ]);
   detHeader.eachCell((cell) => {
@@ -223,18 +279,20 @@ export async function exportarExcelTrazabilidad({
     cell.font = headerFont;
   });
 
-  // Registrar cada firma una sola vez en el libro (deduplicadas por usuarioId)
+  // Registrar cada firma una sola vez en el libro (deduplicadas por usuarioId) y medir sus dimensiones reales
   const imageIdByUser = new Map<string, number>();
-  Object.entries(reporte.firmas || {}).forEach(([userIdKey, dataUrl]) => {
-    if (!dataUrl) return;
+  const extByUser = new Map<string, { width: number; height: number }>();
+  for (const [userIdKey, dataUrl] of Object.entries(reporte.firmas || {})) {
+    if (!dataUrl) continue;
     const ext = extraerExtensionDataUrl(dataUrl);
-    if (!ext) return;
+    if (!ext) continue;
     const imgId = workbook.addImage({
       base64: dataUrl,
       extension: ext
     });
     imageIdByUser.set(userIdKey, imgId);
-  });
+    extByUser.set(userIdKey, await calcularDimensionFirmaExcel(dataUrl));
+  }
 
   const textoPaso = (
     paso: { usuarioId: number; nombreCompleto: string; fecha: string | null } | null,
@@ -258,7 +316,7 @@ export async function exportarExcelTrazabilidad({
       Number(fila.montoTotal || 0),
       (fila.estatus || 'PENDIENTE').toUpperCase(),
       textoPaso(fila.elaboro),
-      textoPaso(fila.superviso, fila.superviso?.dictamen || null),
+      textoPaso(fila.superviso, etiquetaDictamen(fila.superviso?.dictamen)),
       textoPaso(fila.autorizo, fila.autorizo?.resultado || null)
     ]);
 
@@ -266,24 +324,29 @@ export async function exportarExcelTrazabilidad({
     row.alignment = { vertical: 'top', wrapText: true };
 
     const rowIdxZero = row.number - 1;
-    let insertoImagen = false;
+    const tieneAlgunaImagen = [
+      fila.elaboro?.usuarioId,
+      fila.superviso?.usuarioId,
+      fila.autorizo?.usuarioId
+    ].some((uid) => uid !== undefined && imageIdByUser.has(String(uid)));
+
+    // Fijar altura de fila ANTES de addImage para que ExcelJS calcule correctamente los offsets EMU (F10)
+    row.height = tieneAlgunaImagen ? 84 : 42;
 
     const insertarFirmaEnColumna = (usuarioId: number | undefined, colIndexZero: number) => {
       if (usuarioId === undefined) return;
-      const imgId = imageIdByUser.get(String(usuarioId));
+      const key = String(usuarioId);
+      const imgId = imageIdByUser.get(key);
       if (imgId === undefined) return;
-      insertoImagen = true;
       wsTraz.addImage(imgId, {
-        tl: { col: colIndexZero + 0.12, row: rowIdxZero + 0.55 },
-        ext: { width: 115, height: 38 }
+        tl: { col: colIndexZero + 0.12, row: rowIdxZero + 0.56 },
+        ext: extByUser.get(key) || { width: 115, height: 38 }
       });
     };
 
     insertarFirmaEnColumna(fila.elaboro?.usuarioId, 4);
     insertarFirmaEnColumna(fila.superviso?.usuarioId, 5);
     insertarFirmaEnColumna(fila.autorizo?.usuarioId, 6);
-
-    row.height = insertoImagen ? 78 : 42;
   });
 
   // Pie de documento con generadoEn y generadoPor
@@ -320,9 +383,9 @@ export function exportarCsvTrazabilidad({
     'Estatus',
     'Elaboró (Nombre)',
     'Elaboró (Fecha)',
-    'Supervisó (Nombre)',
-    'Supervisó (Fecha)',
-    'Supervisó (Dictamen)',
+    'Revisó (Nombre)',
+    'Revisó (Fecha)',
+    'Revisó (Dictamen)',
     'Autorizó (Nombre)',
     'Autorizó (Fecha)',
     'Autorizó (Resultado)'
@@ -343,7 +406,7 @@ export function exportarCsvTrazabilidad({
       f.elaboro ? formatearFecha(f.elaboro.fecha) : '',
       f.superviso ? f.superviso.nombreCompleto : 'Pendiente',
       f.superviso ? formatearFecha(f.superviso.fecha) : '',
-      f.superviso?.dictamen || '',
+      etiquetaDictamen(f.superviso?.dictamen) || '',
       f.autorizo ? f.autorizo.nombreCompleto : 'Pendiente',
       f.autorizo ? formatearFecha(f.autorizo.fecha) : '',
       f.autorizo?.resultado || ''
@@ -371,6 +434,7 @@ export function imprimirPdfTrazabilidad({
   stats,
   reporte
 }: ExportarTrazabilidadParams): void {
+  const statsReconciliados = reconciliarKpisConFilas(stats, reporte.filas || []);
   const fmtMoney = (n: number): string =>
     `$${Number(n || 0).toLocaleString('es-MX', {
       minimumFractionDigits: 2,
@@ -409,7 +473,7 @@ export function imprimirPdfTrazabilidad({
         <td style="text-align:right;white-space:nowrap">${escapeHtml(fmtMoney(f.montoTotal))}</td>
         <td style="text-align:center"><span class="badge">${escapeHtml((f.estatus || '').toUpperCase())}</span></td>
         <td>${renderCeldaFirma(f.elaboro)}</td>
-        <td>${renderCeldaFirma(f.superviso, f.superviso?.dictamen)}</td>
+        <td>${renderCeldaFirma(f.superviso, etiquetaDictamen(f.superviso?.dictamen))}</td>
         <td>${renderCeldaFirma(f.autorizo, f.autorizo?.resultado)}</td>
       </tr>`
     )
@@ -417,8 +481,9 @@ export function imprimirPdfTrazabilidad({
 
   const printWindow = window.open('', '_blank', 'width=1140,height=800');
   if (!printWindow) {
-    window.print();
-    return;
+    throw new Error(
+      'El navegador bloqueó la ventana emergente de impresión. Habilita las ventanas emergentes para este sitio e intenta nuevamente.'
+    );
   }
 
   printWindow.document.open();
@@ -458,7 +523,7 @@ export function imprimirPdfTrazabilidad({
   <div class="header">
     <div>
       <h1>ICAYS NEXUS — Reporte de Trazabilidad y KPIs</h1>
-      <p>Periodo: ${escapeHtml(periodoLabel)} · Evidencia ISO/IEC 17025 (Elaboró, Supervisó y Autorizó)</p>
+      <p>Periodo: ${escapeHtml(periodoLabel)} · Evidencia ISO/IEC 17025 (Elaboró, Revisó y Autorizó)</p>
     </div>
     <div style="text-align:right;font-size:10.5px;color:#475569">
       <div><strong>Generado por:</strong> ${escapeHtml(reporte.generadoPor)}</div>
@@ -467,10 +532,10 @@ export function imprimirPdfTrazabilidad({
   </div>
 
   <div class="kpis">
-    <div class="kpi"><div class="kpi-l">Total Cotizado</div><div class="kpi-v">${escapeHtml(fmtMoney(stats.totalCotizado))}</div></div>
-    <div class="kpi"><div class="kpi-l">Monto Aprobado</div><div class="kpi-v">${escapeHtml(fmtMoney(stats.montoAprobado))}</div></div>
-    <div class="kpi"><div class="kpi-l">Cotizaciones</div><div class="kpi-v">${escapeHtml(reporte.filas.length)}</div></div>
-    <div class="kpi"><div class="kpi-l">Conversión</div><div class="kpi-v">${escapeHtml(stats.tasaConversion)}%</div></div>
+    <div class="kpi"><div class="kpi-l">Total Cotizado</div><div class="kpi-v">${escapeHtml(fmtMoney(statsReconciliados.totalCotizado))}</div></div>
+    <div class="kpi"><div class="kpi-l">Monto Aprobado</div><div class="kpi-v">${escapeHtml(fmtMoney(statsReconciliados.montoAprobado))}</div></div>
+    <div class="kpi"><div class="kpi-l">Cotizaciones</div><div class="kpi-v">${escapeHtml(statsReconciliados.totalCotizacionesPeriodo)}</div></div>
+    <div class="kpi"><div class="kpi-l">Conversión</div><div class="kpi-v">${escapeHtml(statsReconciliados.tasaConversion.toFixed(1))}%</div></div>
   </div>
 
   <table>
@@ -481,7 +546,7 @@ export function imprimirPdfTrazabilidad({
         <th style="width:11%;text-align:right">Monto</th>
         <th style="width:9%;text-align:center">Estatus</th>
         <th style="width:17%;text-align:center">Elaboró (Firma 1)</th>
-        <th style="width:18%;text-align:center">Supervisó (Revisión cruzada)</th>
+        <th style="width:18%;text-align:center">Revisó (Revisión cruzada)</th>
         <th style="width:17%;text-align:center">Autorizó (Firma 2)</th>
       </tr>
     </thead>

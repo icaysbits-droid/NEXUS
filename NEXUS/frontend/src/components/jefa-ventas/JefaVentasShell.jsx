@@ -5,6 +5,8 @@ import JefaCotizacionesAutorizacion from './JefaCotizacionesAutorizacion';
 import JefaClientesGlobal from './JefaClientesGlobal';
 import ModelosEjecutiva from '../ejecutiva/ModelosEjecutiva';
 import SupervisionEjecutiva from '../ejecutiva/SupervisionEjecutiva';
+import SeguimientoCrm from '../ejecutiva/SeguimientoCrm';
+import GuiaTecnicaComercial from '../ejecutiva/GuiaTecnicaComercial';
 import JefaCanalesWhatsApp from './JefaCanalesWhatsApp';
 import JefaEjecutivasManager from './JefaEjecutivasManager';
 import { useCotizaciones } from '../../hooks/useCotizaciones';
@@ -43,49 +45,6 @@ export default function JefaVentasShell({ user, onLogout, onUserUpdated }) {
       />
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        {/* Barra superior de contexto comercial */}
-        <header
-          style={{
-            height: '50px',
-            backgroundColor: '#ffffff',
-            borderBottom: '1px solid #e2e8f0',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '0 24px',
-            boxSizing: 'border-box',
-            flexShrink: 0
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                color: '#0369a1',
-                backgroundColor: '#e0f2fe',
-                padding: '3px 10px',
-                borderRadius: '6px'
-              }}
-            >
-              <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#0284c7' }} />
-              DIRECCIÓN COMERCIAL • VISIÓN GLOBAL
-            </span>
-            {pendientesCount > 0 && (
-              <span style={{ fontSize: '12px', color: '#b45309', fontWeight: 600 }}>
-                {pendientesCount} cotización{pendientesCount === 1 ? '' : 'es'} pendiente{pendientesCount === 1 ? '' : 's'} de Firma 2
-              </span>
-            )}
-          </div>
-
-          <span style={{ fontSize: '12px', color: '#475569' }}>
-            Sesión: <strong style={{ color: '#0284c7' }}>{user?.email || 'jefa@nexus.com'}</strong>
-          </span>
-        </header>
-
         <main className="ejecutiva-main" style={{ flex: 1 }}>
           {activeTab === 'cotizaciones' ? (
             <JefaCotizacionesAutorizacion
@@ -104,6 +63,14 @@ export default function JefaVentasShell({ user, onLogout, onUserUpdated }) {
               setActiveTab={setActiveTab}
               embedded
             />
+          ) : activeTab === 'crm' ? (
+            <SeguimientoCrm
+              user={user}
+              onLogout={onLogout}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              embedded
+            />
           ) : activeTab === 'supervision' ? (
             <SupervisionEjecutiva
               user={user}
@@ -113,7 +80,15 @@ export default function JefaVentasShell({ user, onLogout, onUserUpdated }) {
               embedded
             />
           ) : activeTab === 'canales-whatsapp' ? (
-            <JefaCanalesWhatsApp />
+            <JefaCanalesWhatsApp isSuperAdmin={false} />
+          ) : activeTab === 'guia-tecnica' ? (
+            <GuiaTecnicaComercial
+              user={user}
+              onLogout={onLogout}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+              embedded
+            />
           ) : (
             <JefaResumenComercial
               cotizacionesState={cotizacionesState}

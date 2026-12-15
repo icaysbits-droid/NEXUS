@@ -1,4 +1,5 @@
 import { API_AUTH_URL, API_CLIENTES_URL, API_CORE_URL } from './api';
+import { manejarErrorHttp } from './sesionService';
 
 export { API_CORE_URL };
 
@@ -19,7 +20,7 @@ export const getCoreUsers = async () => {
     headers: getAuthHeaders(),
   });
   if (!response.ok) {
-    throw new Error('Error al obtener la lista de usuarios del sistema');
+    await manejarErrorHttp(response, 'Error al obtener la lista de usuarios del sistema');
   }
   return await response.json();
 };
@@ -34,8 +35,7 @@ export const createCoreUser = async (userData) => {
     body: JSON.stringify(userData),
   });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || 'Error al registrar el usuario');
+    await manejarErrorHttp(response, 'Error al registrar el usuario');
   }
   return await response.json();
 };
@@ -49,7 +49,7 @@ export const getCoreGlobalClientes = async () => {
     headers: getAuthHeaders(),
   });
   if (!response.ok) {
-    throw new Error('Error al obtener la cartera global de clientes');
+    await manejarErrorHttp(response, 'Error al obtener la cartera global de clientes');
   }
   return await response.json();
 };
@@ -62,14 +62,7 @@ export const getCoreAuditLogs = async () => {
     headers: getAuthHeaders(),
   });
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error('Sesión no autorizada o expirada. Por favor vuelve a iniciar sesión.');
-    }
-    if (response.status === 403) {
-      throw new Error('Acceso denegado: se requieren permisos de Super Administrador.');
-    }
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || 'Error al obtener la bitácora de auditoría');
+    await manejarErrorHttp(response, 'Error al obtener la bitácora de auditoría');
   }
   return await response.json();
 };

@@ -1,4 +1,5 @@
 import { API_MODELO_COTIZACION_URL } from './api';
+import { manejarErrorHttp } from './sesionService';
 // Helper para obtener los headers con el JWT activo
 const getAuthHeaders = () => {
   // El token de sesión de NEXUS se guarda bajo 'nexus_token' en auth.js
@@ -19,12 +20,7 @@ export const getModelCoti = async (incluirInactivos = false) => {
     headers: getAuthHeaders()
   });
   if (!response.ok) {
-    let errorMsg = `Error al consultar los modelos de cotizaciones (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al consultar los modelos de cotizaciones (${response.status})`);
   }
   return await response.json();
 };
@@ -36,12 +32,7 @@ export const createNewModelCot = async (modelo) => {
     body: JSON.stringify(modelo)
   });
   if (!response.ok) {
-    let errorMsg = `Error al registrar el modelo (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al registrar el modelo (${response.status})`);
   }
   return await response.json();
 };
@@ -54,12 +45,7 @@ export const updateModeloCoti = async (id, modelo) => {
     body: JSON.stringify(modelo)
   });
   if(!response.ok) {
-    let errorMsg = `Error al editar el modelo (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al editar el modelo (${response.status})`);
   }  
   return await response.json();
 };
@@ -71,12 +57,7 @@ export const deleteModelCoti = async (id) => {
     headers: getAuthHeaders()
   });
   if (!response.ok) {
-    let errorMsg = `Error al eliminar el modelo (${response.status})`;
-    try {
-      const errJson = await response.json();
-      errorMsg = errJson.error || errJson.message || errorMsg;
-    } catch {}
-    throw new Error(errorMsg);
+    await manejarErrorHttp(response, `Error al eliminar el modelo (${response.status})`);
   }  
   return await response.json();
 };

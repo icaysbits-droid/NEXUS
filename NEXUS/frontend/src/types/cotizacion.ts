@@ -244,6 +244,7 @@ export interface CotizacionPreviewModalProps {
   catalogoModelos?: ModeloCatalogoItem[];
   user?: UsuarioSesionCotizacion | null;
   metaOverride?: CotizacionVEF04Metadata | null;
+  modoVistaPreviaBorrador?: boolean;
   onFormalizarVEF04?: (cotizacion: CotizacionRecord, meta: CotizacionVEF04Metadata) => void;
   onEnviarWhatsApp?: (cotizacion: CotizacionRecord, telefonoOverride?: string) => Promise<void> | void;
 }

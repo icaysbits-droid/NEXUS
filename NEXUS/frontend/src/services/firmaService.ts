@@ -1,5 +1,6 @@
 import { API_AUTH_URL, API_COTIZACION_URL } from './api';
 import { getActiveSession } from './auth';
+import { HttpError, manejarErrorHttp } from './sesionService';
 import type { ActualizarFirmaResponse, FirmasCotizacion } from '../types/firmas';
 
 // El backend es la autoridad (FirmaAutografaValidator); estos límites solo evitan un 400 evitable.
@@ -30,15 +31,6 @@ const getAuthHeaders = (): Record<string, string> => {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {})
   };
-};
-
-const parseErrorMessage = async (res: Response, fallback: string): Promise<string> => {
-  try {
-    const errJson = (await res.json()) as { error?: string; message?: string; mensaje?: string };
-    return errJson.error || errJson.message || errJson.mensaje || fallback;
-  } catch {
-    return fallback;
-  }
 };
 
 /**
@@ -197,11 +189,14 @@ export async function prepararImagenFirma(entrada: File | string): Promise<strin
   // Intento 1: PNG redimensionado
   let resultado = renderToDataUrl(targetW, targetH, 'image/png');
 
-  // Intento 2: reducir escala progresivamente en PNG si excede el límite
+  // Intento 2: reducir escala progresivamente en PNG manteniendo la relación de aspecto
   let intentos = 0;
   while (resultado.length > FIRMA_MAX_CHARS && intentos < 4) {
-    targetW = Math.max(200, Math.round(targetW * 0.72));
-    targetH = Math.max(80, Math.round(targetH * 0.72));
+    const nextW = Math.round(targetW * 0.72);
+    const nextH = Math.round(targetH * 0.72);
+    if (nextW < 120 || nextH < 48) break;
+    targetW = nextW;
+    targetH = nextH;
     resultado = renderToDataUrl(targetW, targetH, 'image/png');
     intentos += 1;
   }
@@ -238,11 +233,13 @@ export async function actualizarFirmaUsuario(
   });
 
   if (!res.ok) {
-    const msg = await parseErrorMessage(
-      res,
-      `Error al guardar la firma autógrafa (${res.status})`
-    );
-    throw new FirmaApiError(msg, res.status);
+    const fallback = `Error al guardar la firma autógrafa (${res.status})`;
+    try {
+      await manejarErrorHttp(res, fallback);
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : res.status;
+      throw new FirmaApiError(err instanceof Error ? err.message : fallback, status);
+    }
   }
 
   return (await res.json()) as ActualizarFirmaResponse;
@@ -262,13 +259,16 @@ export async function obtenerFirmasCotizacion(cotizacionId: string): Promise<Fir
   );
 
   if (!res.ok) {
-    const msg = await parseErrorMessage(
-      res,
+    const fallback =
       res.status === 403
         ? 'No tienes permiso para consultar las imágenes de firma de esta cotización.'
-        : `Error al consultar las firmas de la cotización (${res.status})`
-    );
-    throw new FirmaApiError(msg, res.status);
+        : `Error al consultar las firmas de la cotización (${res.status})`;
+    try {
+      await manejarErrorHttp(res, fallback);
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : res.status;
+      throw new FirmaApiError(err instanceof Error ? err.message : fallback, status);
+    }
   }
 
   return (await res.json()) as FirmasCotizacion;

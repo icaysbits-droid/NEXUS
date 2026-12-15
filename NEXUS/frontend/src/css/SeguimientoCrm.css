@@ -1,0 +1,226 @@
+/* Estilos específicos del Módulo CRM Fase 1 (sin alterar .core-table global) */
+
+.crm-kpis-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.crm-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.crm-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.crm-kpi-card.active {
+  box-shadow: 0 0 0 2px #0284c7;
+  border-color: #0284c7;
+}
+
+.crm-kpi-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: #64748b;
+}
+
+.crm-kpi-value {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.crm-kpi-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.core-table.crm-table {
+  table-layout: fixed;
+  width: 100%;
+  /* 10 columnas: debajo de este ancho la tabla se desplaza en horizontal (.core-table-wrap)
+     en lugar de comprimir Cliente / Servicio / Norma */
+  min-width: 1200px;
+}
+
+.core-table.crm-table.crm-table--con-ejecutiva {
+  min-width: 1310px;
+}
+
+.core-table.crm-table th,
+.core-table.crm-table td {
+  white-space: normal;
+  vertical-align: top;
+  padding: 10px 8px;
+  overflow-wrap: break-word;
+}
+
+.core-table.crm-table th {
+  font-size: 11px;
+  line-height: 1.25;
+  /* Encabezados: se parten entre palabras, nunca a media palabra ("PERIODICIDA-D") */
+  overflow-wrap: normal;
+}
+
+/* Cliente, Servicio y Norma no llevan ancho fijo: se reparten el espacio restante */
+
+.crm-col-periodicidad {
+  width: 108px;
+}
+
+.crm-col-fecha {
+  width: 94px;
+}
+
+.crm-col-vencimiento {
+  width: 110px;
+}
+
+.crm-col-dias {
+  width: 132px;
+}
+
+.crm-col-estatus {
+  width: 124px;
+}
+
+.crm-col-ejecutiva {
+  width: 112px;
+}
+
+.crm-col-acciones {
+  width: 232px;
+}
+
+/* Fecha de Vencimiento: fecha y hora, cada una en su línea, sin cortarse */
+.crm-fecha-vencimiento {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.crm-hora-vencimiento {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Días Restantes: solo el badge del semáforo (+ detalle cuando vence hoy) */
+.crm-dias-restantes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.crm-badge-dias {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.crm-dias-detalle {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: #64748b;
+}
+
+.crm-dato-vacio {
+  font-size: 11.5px;
+  font-style: italic;
+  color: #94a3b8;
+}
+
+/* Acciones: una sola fila horizontal, nunca apiladas; columna fija a la derecha
+   para que siga visible cuando la tabla se desplaza en horizontal */
+.core-table.crm-table .crm-th-acciones,
+.core-table.crm-table .crm-td-acciones {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  box-shadow: -6px 0 8px -6px rgba(15, 23, 42, 0.14);
+}
+
+.core-table.crm-table .crm-th-acciones {
+  text-align: center;
+  background-color: #f8fafc;
+}
+
+.core-table.crm-table .crm-td-acciones {
+  background-color: #ffffff;
+}
+
+.core-table.crm-table tbody tr:hover .crm-td-acciones {
+  background-color: #f8fafc;
+}
+
+.crm-acciones-fila {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+/* Modal: Fecha último servicio | Fecha de vencimiento | Hora de vencimiento */
+.crm-form-vencimiento {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.crm-interacciones-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.crm-interaccion-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 9px 11px;
+  background-color: #f8fafc;
+}
+
+@media (max-width: 1200px) {
+  .crm-kpis-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .crm-kpis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .crm-form-vencimiento {
+    grid-template-columns: 1fr;
+  }
+}
