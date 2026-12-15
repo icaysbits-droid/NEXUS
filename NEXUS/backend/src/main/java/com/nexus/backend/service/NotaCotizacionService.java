@@ -62,9 +62,6 @@ public class NotaCotizacionService {
             if (cotizacion.getEjecutiva() == null || !cotizacion.getEjecutiva().getId().equals(usuarioActual.getId())) {
                 throw new AccessDeniedException("No puedes agregar notas a una cotización que no es de tu cartera.");
             }
-            if ("APROBADA".equalsIgnoreCase(cotizacion.getEstatus())) {
-                throw new AccessDeniedException("No se pueden agregar notas a una cotización ya APROBADA.");
-            }
         }
 
         List<NotaCotizacion> existentes = notaRepository.findByCotizacionIdOrderByOrdenAsc(cotizacionId);
@@ -81,6 +78,10 @@ public class NotaCotizacionService {
                 .build();
 
         NotaCotizacion guardada = notaRepository.save(nota);
+
+        if (cotizacionService.invalidarAutorizacionYDictamenSiAplica(cotizacion, List.of("notas"), usuarioActual, httpReq)) {
+            cotizacionRepository.save(cotizacion);
+        }
 
         auditService.registrarEvento(
                 usuarioActual,
@@ -104,13 +105,18 @@ public class NotaCotizacionService {
             if (cotizacion.getEjecutiva() == null || !cotizacion.getEjecutiva().getId().equals(usuarioActual.getId())) {
                 throw new AccessDeniedException("No tienes permiso para eliminar esta nota.");
             }
-            if ("APROBADA".equalsIgnoreCase(cotizacion.getEstatus())) {
-                throw new AccessDeniedException("No se pueden eliminar notas de una cotización ya APROBADA.");
-            }
         }
 
         String folio = cotizacion != null ? cotizacion.getFolio() : "";
+        if (cotizacion != null && cotizacion.getNotas() != null) {
+            cotizacion.getNotas().removeIf(n -> n.getId() != null && n.getId().equals(notaId));
+        }
         notaRepository.deleteById(notaId);
+
+        if (cotizacion != null
+                && cotizacionService.invalidarAutorizacionYDictamenSiAplica(cotizacion, List.of("notas"), usuarioActual, httpReq)) {
+            cotizacionRepository.save(cotizacion);
+        }
 
         auditService.registrarEvento(
                 usuarioActual,

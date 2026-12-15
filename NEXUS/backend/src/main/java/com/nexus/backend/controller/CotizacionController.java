@@ -22,6 +22,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -120,7 +121,7 @@ public class CotizacionController {
             List<SupervisionAsignacion> asignaciones = supervisionService.listarAsignacionesActivas(currentUser);
             return ResponseEntity.ok(asignaciones);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         }
     }
 
@@ -145,7 +146,7 @@ public class CotizacionController {
         try {
             return ResponseEntity.ok(supervisionService.listarEjecutivasComerciales(currentUser));
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         }
     }
 
@@ -165,7 +166,7 @@ public class CotizacionController {
             List<SupervisionAsignacion> vigentes = supervisionService.guardarAsignaciones(req, currentUser, httpReq);
             return ResponseEntity.status(HttpStatus.CREATED).body(vigentes);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -190,7 +191,7 @@ public class CotizacionController {
                     "id", asignacionId
             ));
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -223,7 +224,7 @@ public class CotizacionController {
                     .header(HttpHeaders.CACHE_CONTROL, "no-store")
                     .body(reporte);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -250,7 +251,7 @@ public class CotizacionController {
                     .header(HttpHeaders.CACHE_CONTROL, "no-store")
                     .body(firmas);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
         }
@@ -271,7 +272,7 @@ public class CotizacionController {
                     .map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(null));
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         }
     }
 
@@ -290,7 +291,7 @@ public class CotizacionController {
             Cotizacion nueva = cotizacionService.crear(req, currentUser, httpReq);
             return ResponseEntity.status(HttpStatus.CREATED).body(nueva);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
@@ -315,7 +316,7 @@ public class CotizacionController {
             Cotizacion actualizada = cotizacionService.actualizar(id, req, currentUser, httpReq);
             return ResponseEntity.ok(actualizada);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
@@ -340,7 +341,7 @@ public class CotizacionController {
             Cotizacion resultado = cotizacionService.autorizarORechazar(id, aprobar, currentUser, httpReq);
             return ResponseEntity.ok(resultado);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
@@ -365,8 +366,11 @@ public class CotizacionController {
         try {
             Cotizacion actualizada = supervisionService.asignarSupervisorPuntual(id, req, currentUser, httpReq);
             return ResponseEntity.ok(actualizada);
+        } catch (SupervisionService.DictamenCerradoException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", e.getMessage(), "code", "DICTAMEN_CERRADO"));
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -387,8 +391,11 @@ public class CotizacionController {
         try {
             Cotizacion dictaminada = supervisionService.dictaminarSupervision(id, req, currentUser, httpReq);
             return ResponseEntity.ok(dictaminada);
+        } catch (SupervisionService.DictamenCerradoException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", e.getMessage(), "code", "DICTAMEN_CERRADO"));
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -409,7 +416,7 @@ public class CotizacionController {
             cotizacionService.eliminar(id, currentUser, httpReq);
             return ResponseEntity.ok(Map.of("mensaje", "Cotización eliminada correctamente", "id", id));
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
@@ -418,11 +425,13 @@ public class CotizacionController {
         }
     }
 
-    // 9. Despacho de cotización por WhatsApp (Meta Cloud API)
-    // POST /api/cotizaciones/{id}/enviar-whatsapp
+    // 9. Despacho de cotización por WhatsApp (Meta Cloud API) con el PDF en el header de la plantilla
+    // POST /api/cotizaciones/{id}/enviar-whatsapp  (multipart/form-data, parte "pdf")
+    // Sin "consumes": una petición sin cuerpo llega con pdf = null y recibe un 400 claro en vez de un 415.
     @PostMapping("/{id}/enviar-whatsapp")
     public ResponseEntity<?> enviarPorWhatsApp(
             @PathVariable UUID id,
+            @RequestParam(value = "pdf", required = false) MultipartFile pdf,
             @AuthenticationPrincipal Users currentUser,
             HttpServletRequest httpReq
     ) {
@@ -430,18 +439,36 @@ public class CotizacionController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
         }
         try {
-            Map<String, Object> resultado = whatsAppService.enviarCotizacionPorWhatsApp(id);
+            // Pertenencia de cartera antes de tocar el archivo o Meta (403 antes que 400).
+            if (cotizacionService.buscarParaEnvioAlCliente(id, currentUser).isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(Map.of("success", false, "error", "No se encontró la cotización."));
+            }
+
+            Map<String, Object> resultado = whatsAppService.enviarCotizacionPorWhatsApp(id, pdf);
 
             auditService.registrarEvento(
                     currentUser,
                     "ENVIAR_COTIZACION_WHATSAPP",
                     "COTIZACIONES",
-                    String.format("Cotización ID '%s' despachada por WhatsApp exitosamente.", id),
+                    String.format("Cotización ID '%s' despachada por WhatsApp exitosamente con PDF adjunto (%d bytes).",
+                            id, pdf != null ? pdf.getSize() : 0),
                     "INFO",
                     httpReq
             );
 
             return ResponseEntity.ok(resultado);
+        } catch (AccessDeniedException e) {
+            auditService.registrarEvento(
+                    currentUser,
+                    "ENVIAR_COTIZACION_WHATSAPP_DENEGADO",
+                    "COTIZACIONES",
+                    String.format("Intento de enviar por WhatsApp la cotización ID '%s' sin pertenecer a la cartera.", id),
+                    "WARN",
+                    httpReq
+            );
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
         } catch (Exception e) {

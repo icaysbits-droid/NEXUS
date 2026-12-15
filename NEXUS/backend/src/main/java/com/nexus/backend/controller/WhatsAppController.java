@@ -39,7 +39,9 @@ public class WhatsAppController {
     private final AuditService auditService;
 
     // =========================================================================
-    // 1. GESTIÓN DE CANALES CORPORATIVOS (Jefatura y Super Admin)
+    // 1. GESTIÓN DE CANALES CORPORATIVOS
+    //    Configuración técnica de Meta (alta, edición, activar/desactivar): solo TI (ADMIN / SUPER_ADMIN).
+    //    Consulta y asignación de titular: también Jefa de Ventas.
     // =========================================================================
 
     /**
@@ -67,7 +69,7 @@ public class WhatsAppController {
      * Crea una nueva línea telefónica corporativa.
      */
     @PostMapping("/canales")
-    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN', 'ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN', 'ADMIN')")
     public ResponseEntity<?> crearCanal(
             @Valid @RequestBody WhatsAppCanalRequest request,
             @AuthenticationPrincipal Users currentUser,
@@ -92,6 +94,49 @@ public class WhatsAppController {
             log.error("Error al crear canal de WhatsApp: {}", e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", "Error interno al crear canal de WhatsApp: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * PUT /api/whatsapp/canales/{id}
+     * Edición técnica de una línea por TI (alias, número, Phone Number ID, WABA ID y línea default).
+     * Exclusivo de ADMIN / SUPER_ADMIN: la Jefa de Ventas solo consulta el estatus.
+     */
+    @PutMapping("/canales/{id}")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN', 'ADMIN')")
+    public ResponseEntity<?> actualizarCanal(
+            @PathVariable UUID id,
+            @Valid @RequestBody WhatsAppCanalRequest request,
+            @AuthenticationPrincipal Users currentUser,
+            HttpServletRequest httpServletRequest) {
+        try {
+            WhatsAppService.ResultadoEdicionCanal resultado = whatsAppService.actualizarCanal(id, request);
+            WhatsAppCanal canal = resultado.canal();
+
+            if (currentUser != null) {
+                String detalle = resultado.cambios().isEmpty()
+                        ? "sin cambios"
+                        : String.join("; ", resultado.cambios());
+                auditService.registrarEvento(
+                        currentUser,
+                        "EDITAR_CANAL_WHATSAPP",
+                        "COMUNICACION",
+                        String.format("Línea '%s' (%s) editada por TI: %s.%s",
+                                canal.getAliasLinea(),
+                                canal.getNumeroTelefono(),
+                                detalle,
+                                resultado.conexionRestablecida() ? " Conexión con Meta restablecida." : ""),
+                        "INFO",
+                        httpServletRequest
+                );
+            }
+            return ResponseEntity.ok(canal);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            log.error("Error al editar canal de WhatsApp {}: {}", id, e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", "Error interno al editar el canal de WhatsApp."));
         }
     }
 
@@ -134,7 +179,7 @@ public class WhatsAppController {
      * Activa o desactiva la línea corporativa.
      */
     @PatchMapping("/canales/{id}/toggle-activa")
-    @PreAuthorize("hasAnyAuthority('ROLE_JEFA_VENTAS', 'JEFA_VENTAS', 'ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN', 'ADMIN')")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'ROLE_ADMIN', 'ADMIN')")
     public ResponseEntity<?> toggleActiva(
             @PathVariable UUID id,
             @AuthenticationPrincipal Users currentUser,

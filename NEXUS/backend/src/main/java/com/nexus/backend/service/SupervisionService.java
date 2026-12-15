@@ -284,6 +284,49 @@ public class SupervisionService {
     }
 
     /**
+     * Determina si el dictamen de supervisión ya está cerrado (ADR-002 Adenda / R11).
+     * Se considera cerrado cuando el dictamen es APROBADA y la Jefa ya tomó decisión
+     * (autorizadaPor != null o estatus APROBADA/RECHAZADA).
+     */
+    public boolean esDictamenCerrado(Cotizacion c) {
+        if (c == null) {
+            return false;
+        }
+        String estatusSup = (c.getEstatusSupervision() != null && !c.getEstatusSupervision().isBlank())
+                ? c.getEstatusSupervision().trim().toUpperCase()
+                : "PENDIENTE_REVISION";
+        if (!"APROBADA".equals(estatusSup)) {
+            return false;
+        }
+        String estatusCot = (c.getEstatus() != null && !c.getEstatus().isBlank())
+                ? c.getEstatus().trim().toUpperCase()
+                : "PENDIENTE";
+        return c.getAutorizadaPor() != null
+                || "APROBADA".equals(estatusCot)
+                || "RECHAZADA".equals(estatusCot);
+    }
+
+    private void verificarDictamenNoCerrado(Cotizacion cotizacion, Users currentUser, String accion, HttpServletRequest httpReq) {
+        if (esDictamenCerrado(cotizacion)) {
+            String folio = cotizacion.getFolio() != null ? cotizacion.getFolio() : "S/F";
+            auditService.registrarEvento(
+                    currentUser,
+                    "INTENTO_DICTAMEN_CERRADO",
+                    "COTIZACIONES",
+                    String.format("Intento bloqueado (%s) sobre cotización cerrada %s por %s.",
+                            accion, folio, currentUser != null ? currentUser.getEmail() : "N/D"),
+                    "WARN",
+                    httpReq
+            );
+            throw new DictamenCerradoException(String.format(
+                    "La revisión de %s ya está cerrada: tiene dictamen APROBADA y ya fue autorizada o rechazada. "
+                            + "Para revisarla de nuevo hay que editar la cotización; al guardar regresa a PENDIENTE y la revisión se reinicia.",
+                    folio
+            ));
+        }
+    }
+
+    /**
      * 3. Asigna o limpia una supervisora puntual (override) en una cotización específica.
      */
     @Transactional
@@ -299,6 +342,8 @@ public class SupervisionService {
 
         Cotizacion cotizacion = cotizacionRepository.findById(cotizacionId)
                 .orElseThrow(() -> new IllegalArgumentException("La cotización no existe."));
+
+        verificarDictamenNoCerrado(cotizacion, currentUser, "asignar-supervisor", httpReq);
 
         Long revisorId = (req != null) ? req.getRevisorId() : null;
         String detalleAudit;
@@ -358,6 +403,9 @@ public class SupervisionService {
             throw new AccessDeniedException("No tienes permisos ni asignación activa para supervisar esta cotización.");
         }
 
+        // Verificar bloqueo por dictamen cerrado (409) antes de validar el cuerpo de la petición
+        verificarDictamenNoCerrado(cotizacion, currentUser, "supervisar", httpReq);
+
         String nuevoEstatus = (req.getEstatusSupervision() != null)
                 ? req.getEstatusSupervision().trim().toUpperCase()
                 : "";
@@ -403,5 +451,11 @@ public class SupervisionService {
         );
 
         return guardada;
+    }
+
+    public static class DictamenCerradoException extends RuntimeException {
+        public DictamenCerradoException(String message) {
+            super(message);
+        }
     }
 }

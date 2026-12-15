@@ -38,14 +38,21 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, String>> handleAccessDenied(AccessDeniedException ex) {
+        String rawMsg = ex.getMessage();
+        String msg = (rawMsg != null && !rawMsg.isBlank() && !"Access Denied".equalsIgnoreCase(rawMsg.trim()))
+                ? rawMsg
+                : "No tienes permiso para realizar esta acción.";
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(Map.of("error", ex.getMessage() != null ? ex.getMessage() : "Acceso denegado."));
+                .body(Map.of(
+                        "error", msg,
+                        "code", "FORBIDDEN"
+                ));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<Map<String, String>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-                .body(Map.of("error", "El archivo excede el tamaño máximo permitido (5 MB)."));
+                .body(Map.of("error", "El archivo excede el tamaño máximo permitido por el servidor (10 MB)."));
     }
 
     @ExceptionHandler(Exception.class)

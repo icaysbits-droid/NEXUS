@@ -4,6 +4,8 @@
 - **Fecha:** 2026-12-03
 - **Ámbito:** Backend ICAYS NEXUS (`NEXUS/backend`, Spring Boot 4.1 / Hibernate 7 / PostgreSQL 16)
 
+> **Actualización ([ADR-002](ADR-002-invalidacion-autorizacion-y-sesion.md)):** Cuando una edición posterior de contenido invalida la autorización (Firma 2) o el dictamen de supervisión cruzada, `revisoAutorizo` (en `GET /api/cotizaciones/{id}/firmas`) y `autorizo`/`superviso` (en `GET /api/cotizaciones/reportes/trazabilidad`) quedan en `null` hasta que se vuelvan a emitir.
+
 ---
 
 ## 1. Contexto

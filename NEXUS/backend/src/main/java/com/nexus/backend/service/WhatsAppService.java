@@ -14,13 +14,19 @@ import com.nexus.backend.repository.WhatsAppCanalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -57,12 +63,22 @@ public class WhatsAppService {
     // 1. DESPACHO DE COTIZACIÓN POR WHATSAPP
     // =========================================================================
 
+    /** Límite del PDF adjunto (holgado bajo el tope de 100 MB de Meta para documentos). */
+    static final long MAX_PDF_WHATSAPP_BYTES = 10L * 1024 * 1024;
+
+    /** Firma binaria de un PDF: "%PDF-". */
+    private static final byte[] FIRMA_PDF = {0x25, 0x50, 0x44, 0x46, 0x2D};
+
     /**
      * Despacha una cotización vía WhatsApp Cloud API usando la línea corporativa asignada
      * a la ejecutiva titular o la línea default/institucional de respaldo.
+     * La plantilla lleva el PDF de la cotización en el header (tipo documento).
+     * Teléfono, folio, monto y ejecutiva salen siempre de PostgreSQL, nunca del request.
      */
     @Transactional
-    public Map<String, Object> enviarCotizacionPorWhatsApp(UUID cotizacionId) {
+    public Map<String, Object> enviarCotizacionPorWhatsApp(UUID cotizacionId, MultipartFile pdf) {
+        byte[] pdfBytes = validarPdfCotizacion(pdf);
+
         Cotizacion cotizacion = cotizacionRepo.findById(cotizacionId)
                 .orElseThrow(() -> new IllegalArgumentException("No se encontró la cotización con ID: " + cotizacionId));
 
@@ -120,34 +136,32 @@ public class WhatsAppService {
         String templateName = defaultTemplate != null && !defaultTemplate.isBlank()
                 ? defaultTemplate : "notificacion_cotizacion";
 
-        Map<String, Object> bodyParam1 = Map.of("type", "text", "text", clienteRazonSocial);
-        Map<String, Object> bodyParam2 = Map.of("type", "text", "text", folioCotizacion);
-        Map<String, Object> bodyParam3 = Map.of("type", "text", "text", montoTotalStr);
-        Map<String, Object> bodyParam4 = Map.of("type", "text", "text", ejecutivaNombre);
-
-        Map<String, Object> bodyComponent = Map.of(
-                "type", "body",
-                "parameters", List.of(bodyParam1, bodyParam2, bodyParam3, bodyParam4)
-        );
-
-        Map<String, Object> templateObj = Map.of(
-                "name", templateName,
-                "language", Map.of("code", "es_MX"),
-                "components", List.of(bodyComponent)
-        );
-
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("messaging_product", "whatsapp");
-        payload.put("to", telefonoCliente);
-        payload.put("type", "template");
-        payload.put("template", templateObj);
+        String nombreArchivoPdf = nombreArchivoPdf(folioCotizacion);
 
         String url = String.format("https://graph.facebook.com/%s/%s/messages", apiVersion, targetPhoneNumberId);
 
-        log.info("Despachando cotización {} vía WhatsApp a {} desde línea '{}' (PhoneID: {})",
-                folioCotizacion, telefonoCliente, canal.getAliasLinea(), targetPhoneNumberId);
+        log.info("Despachando cotización {} vía WhatsApp a {} desde línea '{}' (PhoneID: {}, PDF: {} bytes)",
+                folioCotizacion, telefonoCliente, canal.getAliasLinea(), targetPhoneNumberId, pdfBytes.length);
 
         try {
+            // 3. Subida privada del PDF a la Media API de Meta y armado de la plantilla
+            String mediaId = subirPdfAMeta(pdfBytes, nombreArchivoPdf, targetPhoneNumberId);
+
+            Map<String, Object> templateObj = Map.of(
+                    "name", templateName,
+                    "language", Map.of("code", "es_MX"),
+                    "components", construirComponentesPlantilla(
+                            mediaId,
+                            nombreArchivoPdf,
+                            List.of(clienteRazonSocial, folioCotizacion, montoTotalStr, ejecutivaNombre))
+            );
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("messaging_product", "whatsapp");
+            payload.put("to", telefonoCliente);
+            payload.put("type", "template");
+            payload.put("template", templateObj);
+
             @SuppressWarnings("unchecked")
             Map<String, Object> metaResponse = restClient.post()
                     .uri(url)
@@ -255,6 +269,94 @@ public class WhatsAppService {
         return canalRepo.save(nuevo);
     }
 
+    /** Resultado de la edición técnica de un canal, para la bitácora del controlador. */
+    public record ResultadoEdicionCanal(WhatsAppCanal canal, List<String> cambios, boolean conexionRestablecida) {}
+
+    /**
+     * Edición técnica de una línea por TI (ADMIN / SUPER_ADMIN) sin recrearla:
+     * alias, número, Phone Number ID y WABA ID de Meta, y marca de Línea Institucional por Defecto.
+     * La titular asignada no se toca aquí (eso es PUT /canales/{id}/reasignar).
+     */
+    @Transactional
+    public ResultadoEdicionCanal actualizarCanal(UUID canalId, WhatsAppCanalRequest request) {
+        WhatsAppCanal canal = canalRepo.findById(canalId)
+                .orElseThrow(() -> new IllegalArgumentException("Canal no encontrado con ID: " + canalId));
+
+        List<String> cambios = new ArrayList<>();
+
+        String alias = request.getAliasLinea().trim();
+        if (!alias.equals(canal.getAliasLinea())) {
+            cambios.add(String.format("alias '%s' → '%s'", canal.getAliasLinea(), alias));
+            canal.setAliasLinea(alias);
+        }
+
+        String telefono = normalizarTelefono(request.getNumeroTelefono());
+        if (telefono.length() < 10 || telefono.length() > 15) {
+            throw new IllegalArgumentException("El número oficial debe tener entre 10 y 15 dígitos (con lada de país).");
+        }
+        if (!telefono.equals(canal.getNumeroTelefono())) {
+            if (canalRepo.existsByNumeroTelefonoAndIdNot(telefono, canalId)) {
+                throw new IllegalArgumentException("Ya existe otro canal con el número telefónico: " + telefono);
+            }
+            cambios.add(String.format("número %s → %s", canal.getNumeroTelefono(), telefono));
+            canal.setNumeroTelefono(telefono);
+        }
+
+        boolean conexionRestablecida = false;
+        String phoneNumberId = limpiarIdMeta(request.getPhoneNumberId(), "Phone Number ID");
+        if (phoneNumberId != null) {
+            if (!phoneNumberId.equals(canal.getPhoneNumberId())) {
+                if (canalRepo.existsByPhoneNumberIdAndIdNot(phoneNumberId, canalId)) {
+                    throw new IllegalArgumentException("Ya existe otro canal con el Phone Number ID: " + phoneNumberId);
+                }
+                cambios.add(String.format("Phone Number ID %s → %s", canal.getPhoneNumberId(), phoneNumberId));
+                canal.setPhoneNumberId(phoneNumberId);
+            }
+            // Un Phone Number ID válido capturado por TI deja la línea lista para despachar.
+            if (!"CONECTADA".equalsIgnoreCase(canal.getEstatusMeta())) {
+                cambios.add(String.format("estatus Meta %s → CONECTADA", canal.getEstatusMeta()));
+                canal.setEstatusMeta("CONECTADA");
+                conexionRestablecida = true;
+            }
+        }
+
+        String wabaId = limpiarIdMeta(request.getWabaId(), "WABA ID");
+        if (!Objects.equals(wabaId, canal.getWabaId())) {
+            cambios.add(String.format("WABA ID %s → %s", canal.getWabaId(), wabaId));
+            canal.setWabaId(wabaId);
+        }
+
+        if (request.getEsLineaDefault() != null && request.getEsLineaDefault() != canal.isEsLineaDefault()) {
+            boolean esDefault = request.getEsLineaDefault();
+            if (esDefault) {
+                // Unicidad: solo una Línea Institucional por Defecto
+                for (WhatsAppCanal otra : canalRepo.findAllByEsLineaDefaultTrue()) {
+                    if (!otra.getId().equals(canalId)) {
+                        otra.setEsLineaDefault(false);
+                        canalRepo.save(otra);
+                        cambios.add(String.format("'%s' deja de ser línea default", otra.getAliasLinea()));
+                    }
+                }
+            }
+            canal.setEsLineaDefault(esDefault);
+            cambios.add(esDefault ? "marcada como Línea Institucional por Defecto" : "deja de ser Línea Institucional por Defecto");
+        }
+
+        return new ResultadoEdicionCanal(canalRepo.save(canal), cambios, conexionRestablecida);
+    }
+
+    /** IDs de Meta: vacío → null; si viene, solo dígitos (así los entrega Meta Business). */
+    private static String limpiarIdMeta(String valor, String nombreCampo) {
+        if (valor == null || valor.isBlank()) {
+            return null;
+        }
+        String limpio = valor.trim();
+        if (!limpio.matches("\\d{5,50}")) {
+            throw new IllegalArgumentException("El " + nombreCampo + " de Meta debe contener solo dígitos.");
+        }
+        return limpio;
+    }
+
     @Transactional
     public WhatsAppCanal reasignarCanal(UUID canalId, ReasignarCanalRequest request) {
         WhatsAppCanal canal = canalRepo.findById(canalId)
@@ -314,7 +416,128 @@ public class WhatsAppService {
     }
 
     // =========================================================================
-    // 4. MÉTODOS AUXILIARES
+    // 4. PDF DE LA COTIZACIÓN (MEDIA API DE META)
+    // =========================================================================
+
+    /**
+     * Valida el PDF recibido (obligatorio, tamaño, Content-Type y firma binaria %PDF-)
+     * y devuelve sus bytes para no leer el archivo dos veces.
+     */
+    static byte[] validarPdfCotizacion(MultipartFile pdf) {
+        if (pdf == null || pdf.isEmpty()) {
+            throw new IllegalArgumentException("Es obligatorio adjuntar el PDF de la cotización para enviarlo por WhatsApp.");
+        }
+        if (pdf.getSize() > MAX_PDF_WHATSAPP_BYTES) {
+            throw new IllegalArgumentException("El PDF de la cotización excede el tamaño máximo permitido (10 MB).");
+        }
+        if (!esContentTypePdf(pdf.getContentType())) {
+            throw new IllegalArgumentException("El archivo adjunto debe ser un PDF (application/pdf).");
+        }
+
+        byte[] bytes;
+        try {
+            bytes = pdf.getBytes();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("No se pudo leer el PDF adjunto.");
+        }
+
+        if (bytes.length > MAX_PDF_WHATSAPP_BYTES) {
+            throw new IllegalArgumentException("El PDF de la cotización excede el tamaño máximo permitido (10 MB).");
+        }
+        if (bytes.length < FIRMA_PDF.length
+                || !Arrays.equals(Arrays.copyOf(bytes, FIRMA_PDF.length), FIRMA_PDF)) {
+            throw new IllegalArgumentException("El archivo adjunto no corresponde a un documento PDF válido.");
+        }
+        return bytes;
+    }
+
+    /** Compara solo tipo/subtipo; los parámetros (";charset=...") se ignoran. */
+    private static boolean esContentTypePdf(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return false;
+        }
+        String tipoBase = contentType.split(";", 2)[0].trim();
+        return MediaType.APPLICATION_PDF_VALUE.equalsIgnoreCase(tipoBase);
+    }
+
+    /** Nombre del archivo que verá el cliente; el folio se limpia para que sea un nombre seguro. */
+    static String nombreArchivoPdf(String folio) {
+        String folioSeguro = (folio == null || folio.isBlank())
+                ? "SF"
+                : folio.trim().replaceAll("[^A-Za-z0-9_-]", "_");
+        return "Cotizacion_" + folioSeguro + "_ICAYS.pdf";
+    }
+
+    /**
+     * Sube el PDF a la Media API de Meta (POST /{phoneNumberId}/media) y devuelve el media id.
+     * El archivo no queda público: solo se referencia por id en el mensaje de plantilla.
+     */
+    @SuppressWarnings("unchecked")
+    private String subirPdfAMeta(byte[] pdfBytes, String nombreArchivo, String phoneNumberId) {
+        ByteArrayResource recurso = new ByteArrayResource(pdfBytes) {
+            @Override
+            public String getFilename() {
+                return nombreArchivo;
+            }
+        };
+
+        HttpHeaders encabezadosArchivo = new HttpHeaders();
+        encabezadosArchivo.setContentType(MediaType.APPLICATION_PDF);
+
+        MultiValueMap<String, Object> formulario = new LinkedMultiValueMap<>();
+        formulario.add("messaging_product", "whatsapp");
+        formulario.add("type", MediaType.APPLICATION_PDF_VALUE);
+        formulario.add("file", new HttpEntity<>(recurso, encabezadosArchivo));
+
+        String url = String.format("https://graph.facebook.com/%s/%s/media", apiVersion, phoneNumberId);
+
+        Map<String, Object> respuesta = restClient.post()
+                .uri(url)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiToken)
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(formulario)
+                .retrieve()
+                .body(Map.class);
+
+        Object mediaId = respuesta != null ? respuesta.get("id") : null;
+        if (mediaId == null || mediaId.toString().isBlank()) {
+            throw new IllegalStateException("Meta no devolvió el id del PDF subido. Respuesta: " + respuesta);
+        }
+
+        log.info("PDF '{}' subido a Meta Media API (mediaId: {})", nombreArchivo, mediaId);
+        return mediaId.toString();
+    }
+
+    /** Componentes de la plantilla: header con el PDF (documento) y body con sus 4 parámetros de texto. */
+    static List<Map<String, Object>> construirComponentesPlantilla(
+            String mediaId, String nombreArchivo, List<String> parametrosBody) {
+        Map<String, Object> headerComponent = Map.of(
+                "type", "header",
+                "parameters", List.of(
+                        Map.of(
+                                "type", "document",
+                                "document", Map.of(
+                                        "id", mediaId,
+                                        "filename", nombreArchivo
+                                )
+                        )
+                )
+        );
+
+        List<Map<String, Object>> parametros = parametrosBody.stream()
+                .map(texto -> Map.<String, Object>of("type", "text", "text", texto != null ? texto : ""))
+                .toList();
+
+        Map<String, Object> bodyComponent = Map.of(
+                "type", "body",
+                "parameters", parametros
+        );
+
+        return List.of(headerComponent, bodyComponent);
+    }
+
+    // =========================================================================
+    // 5. MÉTODOS AUXILIARES
     // =========================================================================
 
     public String normalizarTelefono(String telefono) {

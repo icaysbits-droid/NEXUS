@@ -12,8 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Servicio de Negocio para Clientes en NEXUS.
@@ -237,9 +239,34 @@ public class ClientService {
             if (client.getEjecutivaAsignada() != null) {
                 existente.setEjecutivaAsignada(client.getEjecutivaAsignada());
             }
+        } else if (esVacio(existente.getRfc()) && !esVacio(client.getRfc())) {
+            // Primera asignación del RFC (cliente dado de alta rápido sin RFC, p. ej. completado con
+            // su Constancia de Situación Fiscal). La ejecutiva titular puede capturarlo igual que en
+            // el alta; cambiar un RFC ya registrado sigue siendo exclusivo de los roles globales.
+            existente.setRfc(normalizarRfcPrimeraAsignacion(client.getRfc()));
         }
 
         return clientRepository.save(existente);
+    }
+
+    private static final Pattern RFC_VALIDO =
+            Pattern.compile("^[A-Z&Ñ]{3,4}\\d{6}[A-Z0-9]{3}$");
+
+    private static boolean esVacio(String valor) {
+        return valor == null || valor.isBlank();
+    }
+
+    /**
+     * Normaliza y valida el RFC que una ejecutiva asigna por primera vez a un cliente de su cartera.
+     * 12 caracteres (Persona Moral) o 13 (Persona Física), con homoclave.
+     */
+    static String normalizarRfcPrimeraAsignacion(String rfc) {
+        String normalizado = rfc.trim().toUpperCase(Locale.ROOT);
+        if (!RFC_VALIDO.matcher(normalizado).matches()) {
+            throw new IllegalArgumentException(
+                    "El RFC capturado no tiene un formato válido (12 caracteres para Persona Moral o 13 para Persona Física).");
+        }
+        return normalizado;
     }
 
     /**

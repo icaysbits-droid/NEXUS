@@ -23,4 +23,11 @@ public interface WhatsAppCanalRepository extends JpaRepository<WhatsAppCanal, UU
     boolean existsByNumeroTelefono(String numeroTelefono);
 
     boolean existsByPhoneNumberId(String phoneNumberId);
+
+    // Edición técnica (TI): unicidad excluyendo el propio canal
+    boolean existsByNumeroTelefonoAndIdNot(String numeroTelefono, UUID id);
+
+    boolean existsByPhoneNumberIdAndIdNot(String phoneNumberId, UUID id);
+
+    List<WhatsAppCanal> findAllByEsLineaDefaultTrue();
 }

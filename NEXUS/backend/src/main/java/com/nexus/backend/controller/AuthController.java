@@ -184,7 +184,10 @@ public class AuthController {
             HttpServletRequest request
     ) {
         if (currentUser == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                "error", "Tu sesión expiró o no es válida. Inicia sesión de nuevo.",
+                "code", "SESSION_EXPIRED"
+            ));
         }
         try {
             Users actualizado = userService.actualizarFirma(id, req.getFirmaAutografaUrl(), currentUser);

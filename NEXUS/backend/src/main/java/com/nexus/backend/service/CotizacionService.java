@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -49,7 +50,7 @@ public class CotizacionService {
     private static final BigDecimal CIEN = new BigDecimal("100");
     private static final BigDecimal MAX_DESCUENTO_EJECUTIVA = new BigDecimal("20.00");
     private static final Set<String> ESTADOS_INICIALES_PERMITIDOS = Set.of("BORRADOR", "PENDIENTE");
-    private static final Set<String> ESTADOS_EDITABLES_EJECUTIVA = Set.of("BORRADOR", "PENDIENTE", "APROBADA", "RECHAZADA", "VENCIDA");
+    private static final Set<String> ESTADOS_ASIGNABLES_PUT = Set.of("BORRADOR", "PENDIENTE", "VENCIDA");
 
     private final CotizacionRepository cotizacionRepository;
     private final ClientRepository clientRepository;
@@ -118,6 +119,28 @@ public class CotizacionService {
 
             if (!esAutora && !esRevisoraPuntual && !esRevisoraMatriz) {
                 throw new AccessDeniedException("No tienes autorización para consultar esta cotización.");
+            }
+        }
+        return Optional.of(cot);
+    }
+
+    /**
+     * Obtiene una cotización para enviarla al cliente (WhatsApp).
+     * Más estricto que {@link #buscarPorId}: las revisoras pueden consultar la cotización,
+     * pero solo la ejecutiva titular de la cartera o Jefa/Admin/SuperAdmin pueden enviarla.
+     */
+    public Optional<Cotizacion> buscarParaEnvioAlCliente(UUID id, Users usuarioActual) {
+        Optional<Cotizacion> opt = cotizacionRepository.findById(id);
+        if (opt.isEmpty()) {
+            return Optional.empty();
+        }
+
+        Cotizacion cot = opt.get();
+        if (!tieneAccesoGlobal(usuarioActual)) {
+            boolean esAutora = cot.getEjecutiva() != null && cot.getEjecutiva().getId().equals(usuarioActual.getId());
+            if (!esAutora) {
+                throw new AccessDeniedException(
+                        "Solo la ejecutiva titular de la cartera o la Jefa de Ventas pueden enviar esta cotización al cliente.");
             }
         }
         return Optional.of(cot);
@@ -255,6 +278,25 @@ public class CotizacionService {
             }
         }
 
+        // Capturar snapshot previo de contenido (ADR-002 / D5)
+        UUID clientePrevioId = existente.getCliente() != null ? existente.getCliente().getId() : null;
+        UUID modeloPrevioId = existente.getModelo() != null ? existente.getModelo().getId() : null;
+        String matrizPrevia = (existente.getModelo() != null && existente.getModelo().getMatriz() != null)
+                ? existente.getModelo().getMatriz().trim().toUpperCase()
+                : null;
+        Integer puntosPrevios = existente.getPuntosMuestreo();
+        BigDecimal descuentoPrevio = existente.getDescuentoPorcentaje();
+        BigDecimal subtotalPrevio = existente.getSubtotal();
+        BigDecimal ivaPrevio = existente.getIva();
+        BigDecimal totalPrevio = existente.getMontoTotal();
+        LocalDate fechaEmisionPrevia = existente.getFechaEmision();
+        LocalDate fechaVigenciaPrevia = existente.getFechaVigencia();
+        String pdfUrlPrevio = existente.getPdfUrl();
+        List<NotaSnapshot> notasPrevias = snapshotNotas(existente.getNotas());
+        String estatusPrevio = existente.getEstatus() != null
+                ? existente.getEstatus().trim().toUpperCase()
+                : "PENDIENTE";
+
         if (req.getClienteId() != null) {
             Client cliente = clientService.buscarPorId(req.getClienteId(), usuarioActual)
                     .orElseThrow(() -> new IllegalArgumentException("El cliente especificado no existe o no pertenece a tu cartera."));
@@ -318,12 +360,24 @@ public class CotizacionService {
             existente.setFechaVigencia(existente.getFechaEmision().plusDays(req.getVigenciaDias()));
         }
 
+        boolean regresoExplicitoAPendienteOBorrador = false;
         if (req.getEstatus() != null && !req.getEstatus().isBlank()) {
             String nuevoEstatus = req.getEstatus().trim().toUpperCase();
-            if (!ESTADOS_EDITABLES_EJECUTIVA.contains(nuevoEstatus)) {
-                throw new IllegalArgumentException("Estatus no permitido: " + nuevoEstatus);
+            if (!nuevoEstatus.equals(estatusPrevio)) {
+                if ("APROBADA".equals(nuevoEstatus) || "RECHAZADA".equals(nuevoEstatus)) {
+                    throw new IllegalArgumentException(
+                            "La aprobación o el rechazo solo se registran con la autorización de la Jefa de Ventas (Firma 2)."
+                    );
+                }
+                if (!ESTADOS_ASIGNABLES_PUT.contains(nuevoEstatus)) {
+                    throw new IllegalArgumentException("Estatus no permitido: " + nuevoEstatus);
+                }
+                existente.setEstatus(nuevoEstatus);
+                if (("PENDIENTE".equals(nuevoEstatus) || "BORRADOR".equals(nuevoEstatus))
+                        && ("APROBADA".equals(estatusPrevio) || "RECHAZADA".equals(estatusPrevio))) {
+                    regresoExplicitoAPendienteOBorrador = true;
+                }
             }
-            existente.setEstatus(nuevoEstatus);
         }
         if (req.getPdfUrl() != null) {
             existente.setPdfUrl(validarPdfUrl(req.getPdfUrl()));
@@ -350,6 +404,56 @@ public class CotizacionService {
             }
         }
 
+        // Detectar cambios reales de contenido (ADR-002 / D5)
+        List<String> camposCambiados = new ArrayList<>();
+        UUID clienteNuevoId = existente.getCliente() != null ? existente.getCliente().getId() : null;
+        if (!Objects.equals(clientePrevioId, clienteNuevoId)) {
+            camposCambiados.add("cliente");
+        }
+        UUID modeloNuevoId = existente.getModelo() != null ? existente.getModelo().getId() : null;
+        if (!Objects.equals(modeloPrevioId, modeloNuevoId)) {
+            camposCambiados.add("modelo");
+        }
+        String matrizNueva = (existente.getModelo() != null && existente.getModelo().getMatriz() != null)
+                ? existente.getModelo().getMatriz().trim().toUpperCase()
+                : null;
+        if (!Objects.equals(matrizPrevia, matrizNueva)) {
+            camposCambiados.add("matriz");
+        }
+        if (!Objects.equals(puntosPrevios, existente.getPuntosMuestreo())) {
+            camposCambiados.add("puntosMuestreo");
+        }
+        if (compararBigDecimal(descuentoPrevio, existente.getDescuentoPorcentaje()) != 0) {
+            camposCambiados.add("descuentoPorcentaje");
+        }
+        if (compararBigDecimal(subtotalPrevio, existente.getSubtotal()) != 0) {
+            camposCambiados.add("subtotal");
+        }
+        if (compararBigDecimal(ivaPrevio, existente.getIva()) != 0) {
+            camposCambiados.add("iva");
+        }
+        if (compararBigDecimal(totalPrevio, existente.getMontoTotal()) != 0) {
+            camposCambiados.add("montoTotal");
+        }
+        if (!Objects.equals(fechaEmisionPrevia, existente.getFechaEmision())) {
+            camposCambiados.add("fechaEmision");
+        }
+        if (!Objects.equals(fechaVigenciaPrevia, existente.getFechaVigencia())) {
+            camposCambiados.add("fechaVigencia");
+        }
+        if (!Objects.equals(pdfUrlPrevio, existente.getPdfUrl())) {
+            camposCambiados.add("pdfUrl");
+        }
+        if (req.getNotas() != null && !notasPrevias.equals(snapshotNotas(existente.getNotas()))) {
+            camposCambiados.add("notas");
+        }
+
+        if (!camposCambiados.isEmpty()) {
+            invalidarAutorizacionYDictamenSiAplica(existente, camposCambiados, usuarioActual, httpReq);
+        } else if (regresoExplicitoAPendienteOBorrador && existente.getAutorizadaPor() != null) {
+            invalidarSoloFirma2PorRegresoEstatus(existente, usuarioActual, httpReq);
+        }
+
         Cotizacion actualizada = cotizacionRepository.save(existente);
 
         auditService.registrarEvento(
@@ -362,6 +466,134 @@ public class CotizacionService {
         );
 
         return actualizada;
+    }
+
+    /**
+     * Invalida Firma 2 y dictamen de supervisión cruzada cuando cambia contenido real de la cotización (ADR-002 / D1, D4).
+     * Reutilizado por PUT /api/cotizaciones/{id} y por cambios en /api/notas-cotizacion.
+     */
+    @Transactional
+    public boolean invalidarAutorizacionYDictamenSiAplica(
+            Cotizacion cotizacion,
+            List<String> camposCambiados,
+            Users usuarioActual,
+            HttpServletRequest httpReq
+    ) {
+        if (cotizacion == null || camposCambiados == null || camposCambiados.isEmpty()) {
+            return false;
+        }
+
+        boolean invalidoFirma2 = false;
+        String autorizoPrevioEmail = null;
+        String fechaAutorizacionPrevia = null;
+
+        if (cotizacion.getAutorizadaPor() != null) {
+            invalidoFirma2 = true;
+            autorizoPrevioEmail = cotizacion.getAutorizadaPor().getEmail();
+            fechaAutorizacionPrevia = cotizacion.getFechaAutorizacion() != null
+                    ? cotizacion.getFechaAutorizacion().toString()
+                    : "sin fecha registrada";
+
+            cotizacion.setAutorizadaPor(null);
+            cotizacion.setFechaAutorizacion(null);
+            if (!"BORRADOR".equalsIgnoreCase(cotizacion.getEstatus())) {
+                cotizacion.setEstatus("PENDIENTE");
+            }
+        }
+
+        boolean invalidoDictamen = false;
+        String supervisoPrevioEmail = null;
+
+        if (cotizacion.getSupervisadaPor() != null) {
+            invalidoDictamen = true;
+            supervisoPrevioEmail = cotizacion.getSupervisadaPor().getEmail();
+
+            cotizacion.setEstatusSupervision("PENDIENTE_REVISION");
+            cotizacion.setSupervisadaPor(null);
+            cotizacion.setFechaSupervision(null);
+            // Se conservan observacionesSupervision y revisorAsignado (D4)
+        }
+
+        if (invalidoFirma2 || invalidoDictamen) {
+            StringBuilder detalle = new StringBuilder();
+            detalle.append("Cotización ").append(cotizacion.getFolio())
+                   .append(" editada por ").append(usuarioActual != null ? usuarioActual.getEmail() : "N/D")
+                   .append(". ");
+            if (invalidoFirma2) {
+                detalle.append("Firma 2 invalidada (autorizó: ").append(autorizoPrevioEmail)
+                       .append(", fecha: ").append(fechaAutorizacionPrevia).append("). ");
+            }
+            if (invalidoDictamen) {
+                detalle.append("Dictamen de supervisión reiniciado (supervisó: ")
+                       .append(supervisoPrevioEmail).append("). ");
+            }
+            detalle.append("Campos cambiados: ").append(String.join(", ", camposCambiados)).append(".");
+
+            auditService.registrarEvento(
+                    usuarioActual,
+                    "AUTORIZACION_INVALIDADA_POR_EDICION",
+                    "COTIZACIONES",
+                    detalle.toString(),
+                    "WARN",
+                    httpReq
+            );
+            return true;
+        }
+        return false;
+    }
+
+    private void invalidarSoloFirma2PorRegresoEstatus(
+            Cotizacion cotizacion,
+            Users usuarioActual,
+            HttpServletRequest httpReq
+    ) {
+        String autorizoPrevioEmail = cotizacion.getAutorizadaPor().getEmail();
+        String fechaAutorizacionPrevia = cotizacion.getFechaAutorizacion() != null
+                ? cotizacion.getFechaAutorizacion().toString()
+                : "sin fecha registrada";
+
+        cotizacion.setAutorizadaPor(null);
+        cotizacion.setFechaAutorizacion(null);
+
+        auditService.registrarEvento(
+                usuarioActual,
+                "AUTORIZACION_INVALIDADA_POR_EDICION",
+                "COTIZACIONES",
+                String.format(
+                        "Cotización %s regresó a %s por %s. Firma 2 invalidada (autorizó: %s, fecha: %s). Campos cambiados: estatus.",
+                        cotizacion.getFolio(),
+                        cotizacion.getEstatus(),
+                        usuarioActual != null ? usuarioActual.getEmail() : "N/D",
+                        autorizoPrevioEmail,
+                        fechaAutorizacionPrevia
+                ),
+                "WARN",
+                httpReq
+        );
+    }
+
+    private int compararBigDecimal(BigDecimal a, BigDecimal b) {
+        BigDecimal va = a != null ? a : BigDecimal.ZERO;
+        BigDecimal vb = b != null ? b : BigDecimal.ZERO;
+        return va.compareTo(vb);
+    }
+
+    private record NotaSnapshot(String descripcion, boolean esPredefinida, int orden) {
+    }
+
+    private List<NotaSnapshot> snapshotNotas(List<NotaCotizacion> notas) {
+        if (notas == null || notas.isEmpty()) {
+            return List.of();
+        }
+        List<NotaSnapshot> list = new ArrayList<>(notas.size());
+        for (NotaCotizacion n : notas) {
+            list.add(new NotaSnapshot(
+                    n.getDescripcion() != null ? n.getDescripcion().trim() : "",
+                    Boolean.TRUE.equals(n.getEsPredefinida()),
+                    n.getOrden() != null ? n.getOrden() : 1
+            ));
+        }
+        return list;
     }
 
     /**

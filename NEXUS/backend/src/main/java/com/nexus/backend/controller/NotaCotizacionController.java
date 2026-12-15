@@ -44,7 +44,7 @@ public class NotaCotizacionController {
             List<NotaCotizacion> notas = notaService.listarPorCotizacion(cotizacionId, currentUser);
             return ResponseEntity.ok(notas);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -73,7 +73,7 @@ public class NotaCotizacionController {
             );
             return ResponseEntity.status(HttpStatus.CREATED).body(nueva);
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -94,7 +94,7 @@ public class NotaCotizacionController {
             notaService.eliminarNota(notaId, currentUser, httpReq);
             return ResponseEntity.ok(Map.of("mensaje", "Nota eliminada correctamente", "id", notaId));
         } catch (AccessDeniedException e) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage()));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", e.getMessage(), "code", "FORBIDDEN"));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

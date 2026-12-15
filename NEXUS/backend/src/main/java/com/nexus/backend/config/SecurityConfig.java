@@ -1,9 +1,11 @@
 package com.nexus.backend.config;
 
 import com.nexus.backend.security.JwtAuthenticationFilter;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -37,6 +39,25 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             // 3. Sesiones sin estado (stateless) para JWT
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // 3B. Respuestas JSON claras para 401 (sesión vencida/inválida) y 403 (sin permiso) (ADR-002 / R10)
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) -> {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    response.getWriter().write(
+                        "{\"error\":\"Tu sesión expiró o no es válida. Inicia sesión de nuevo.\",\"code\":\"SESSION_EXPIRED\"}"
+                    );
+                })
+                .accessDeniedHandler((request, response, accessDeniedException) -> {
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    response.getWriter().write(
+                        "{\"error\":\"No tienes permiso para realizar esta acción.\",\"code\":\"FORBIDDEN\"}"
+                    );
+                })
+            )
             // 4. Configuración de rutas públicas y protegidas
             .authorizeHttpRequests(auth -> auth
                 // Únicamente el endpoint de login es público
@@ -49,7 +70,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/core/**")
                     .hasAnyAuthority("ROLE_SUPER_ADMIN", "SUPER_ADMIN")
                 // Módulos comerciales internos: principio de mínimo privilegio (excluye rol CLIENTE B2B)
-                .requestMatchers("/api/clientes/**", "/api/modelos-cotizacion/**", "/api/cotizaciones/**", "/api/notas-cotizacion/**", "/api/whatsapp/**")
+                .requestMatchers("/api/clientes/**", "/api/modelos-cotizacion/**", "/api/cotizaciones/**", "/api/notas-cotizacion/**", "/api/whatsapp/**", "/api/crm/**")
                     .hasAnyAuthority(
                         "ROLE_SUPER_ADMIN", "SUPER_ADMIN",
                         "ROLE_ADMIN", "ADMIN",
