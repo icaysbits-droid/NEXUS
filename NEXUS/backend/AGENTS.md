@@ -1,5 +1,11 @@
 # REGLAS DEL BACKEND ICAYS NEXUS
 
+## Regla de Oro — Prohibido tomar decisiones sin validar con el usuario
+
+- **Hacer únicamente lo solicitado:** No agregar funcionalidades, columnas, cambios de ancho, comportamientos extra ni refactorizaciones no pedidas.
+- **No inventar ni cambiar nombres propios de negocio:** Nombres de pantallas, botones, alertas, secciones, estatus visibles y textos de usuario deben respetarse exactamente como los indique el usuario (nunca renombrarlos por iniciativa propia).
+- **Si falta definir algo, preguntar primero:** Cuando un requerimiento deje ambigüedades (cómo filtrar, qué mostrar, si prellenar un campo, si requiere parámetro en backend, etc.), **detenerse y preguntar/proponer al usuario en notas antes de implementar**, nunca asumir ni aplicar "decisiones que tomé" sin autorización previa.
+
 > Referencia de decisiones arquitectónicas y de seguridad: [`docs/decisiones/ADR-001-firmas-autografas.md`](docs/decisiones/ADR-001-firmas-autografas.md).
 
 - **R1. Mínima exposición de firmas autógrafas:** `Users.firmaAutografaUrl` **nunca** se serializa en respuestas normales (`@JsonIgnore`). La imagen solo sale del backend a través de `GET /api/cotizaciones/{id}/firmas` (PDF oficial) y `GET /api/cotizaciones/reportes/trazabilidad` (reportes de auditoría). Para indicar presencia en UI se expone `tieneFirmaRegistrada` (`@Transient @JsonProperty`). Ver [ADR-001](docs/decisiones/ADR-001-firmas-autografas.md).

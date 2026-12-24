@@ -15,6 +15,9 @@ import com.nexus.backend.service.CrmSseService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -61,10 +64,22 @@ public class CrmController {
             @AuthenticationPrincipal Users currentUser,
             @RequestParam(value = "criterio", required = false) String criterio,
             @RequestParam(value = "estatus", required = false) String estatus,
-            @RequestParam(value = "matriz", required = false) String matriz
+            @RequestParam(value = "matriz", required = false) String matriz,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size
     ) {
         if (currentUser == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(UNAUTHORIZED_BODY);
+        }
+        if (page != null && size != null) {
+            int safePage = Math.max(page, 0);
+            int safeSize = Math.min(Math.max(size, 1), 100);
+            Pageable pageable = PageRequest.of(
+                    safePage,
+                    safeSize,
+                    Sort.by(Sort.Order.asc("fechaVencimiento"), Sort.Order.desc("createdAt"))
+            );
+            return ResponseEntity.ok(crmService.listarSeguimientosPaginado(criterio, estatus, matriz, currentUser, pageable));
         }
         return ResponseEntity.ok(crmService.listarSeguimientos(criterio, estatus, matriz, currentUser));
     }

@@ -1,5 +1,6 @@
 package com.nexus.backend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -62,6 +63,10 @@ public class CrmInteraccion {
 
     @Column(name = "proxima_fecha_contacto")
     private LocalDate proximaFechaContacto;
+
+    @JsonIgnore
+    @Column(name = "google_event_id", length = 255)
+    private String googleEventId;
 
     @Column(name = "created_at", updatable = false, nullable = false)
     private LocalDateTime createdAt;

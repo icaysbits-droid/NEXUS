@@ -62,6 +62,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // Únicamente el endpoint de login es público
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/auth/login").permitAll()
+                // Callback OAuth2 de Google Calendar (validado mediante state firmado HMAC-SHA256)
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/crm/google-calendar/callback").permitAll()
                 // Permitir peticiones pre-flight de CORS (OPTIONS)
                 .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
                 // Gestión de usuarios y bitácora Core restringidas a Administración / TI

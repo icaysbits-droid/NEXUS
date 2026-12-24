@@ -19,6 +19,8 @@ import com.nexus.backend.repository.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,6 +73,7 @@ public class CrmService {
     private final ModeloCotizacionRepository modeloRepository;
     private final UserRepository userRepository;
     private final CrmAlertaSchedulerService alertaSchedulerService;
+    private final GoogleCalendarService googleCalendarService;
     private final AuditService auditService;
 
     public boolean tieneAccesoGlobal(Users usuario) {
@@ -105,42 +108,7 @@ public class CrmService {
                 matrizNorm
         );
 
-        // KPIs calculados sobre el universo activo visible para el usuario
-        List<SeguimientoRemuestreo> universoKpi = global
-                ? seguimientoRepository.findByActivoTrueOrderByFechaVencimientoAsc()
-                : seguimientoRepository.findByEjecutivaIdAndActivoTrueOrderByFechaVencimientoAsc(currentUser.getId());
-
-        long vigentes = 0;
-        long proximos = 0;
-        long urgentes = 0;
-        long vencidos = 0;
-        long contactados = 0;
-        long recotizados = 0;
-        long pausados = 0;
-
-        for (SeguimientoRemuestreo s : universoKpi) {
-            String st = s.getEstatusCrm() != null ? s.getEstatusCrm().trim().toUpperCase() : "VIGENTE";
-            switch (st) {
-                case "VIGENTE" -> vigentes++;
-                case "PROXIMO_VENCER" -> proximos++;
-                case "URGENTE" -> urgentes++;
-                case "VENCIDO" -> vencidos++;
-                case "CONTACTADO" -> contactados++;
-                case "RECOTIZADO" -> recotizados++;
-                case "PAUSADO" -> pausados++;
-                default -> { }
-            }
-        }
-
-        Map<String, Object> kpis = new LinkedHashMap<>();
-        kpis.put("total", universoKpi.size());
-        kpis.put("vigentes", vigentes);
-        kpis.put("proximos", proximos);
-        kpis.put("urgentes", urgentes);
-        kpis.put("vencidos", vencidos);
-        kpis.put("contactados", contactados);
-        kpis.put("recotizados", recotizados);
-        kpis.put("pausados", pausados);
+        Map<String, Object> kpis = calcularKpisDesdePostgres(ejecutivaFiltro);
 
         Map<String, Object> respuesta = new LinkedHashMap<>();
         respuesta.put("seguimientos", seguimientos);
@@ -248,6 +216,7 @@ public class CrmService {
                 .build();
 
         SeguimientoRemuestreo guardado = seguimientoRepository.save(seguimiento);
+        guardado = sincronizarSeguimientoGoogle(guardado);
 
         auditService.registrarEvento(
                 currentUser,
@@ -374,6 +343,7 @@ public class CrmService {
         }
 
         SeguimientoRemuestreo actualizado = seguimientoRepository.save(existente);
+        actualizado = sincronizarSeguimientoGoogle(actualizado);
 
         auditService.registrarEvento(
                 currentUser,
@@ -429,6 +399,7 @@ public class CrmService {
         }
 
         SeguimientoRemuestreo renovado = seguimientoRepository.save(existente);
+        renovado = sincronizarSeguimientoGoogle(renovado);
 
         auditService.registrarEvento(
                 currentUser,
@@ -462,6 +433,7 @@ public class CrmService {
         existente.setEstatusCrm("RECOTIZADO");
 
         SeguimientoRemuestreo actualizado = seguimientoRepository.save(existente);
+        actualizado = sincronizarSeguimientoGoogle(actualizado);
 
         auditService.registrarEvento(
                 currentUser,
@@ -509,6 +481,13 @@ public class CrmService {
                 .build();
 
         CrmInteraccion guardada = interaccionRepository.save(interaccion);
+        if (guardada.getProximaFechaContacto() != null) {
+            String googleEventId = googleCalendarService.sincronizarInteraccion(guardada);
+            if (!Objects.equals(guardada.getGoogleEventId(), googleEventId)) {
+                guardada.setGoogleEventId(googleEventId);
+                guardada = interaccionRepository.save(guardada);
+            }
+        }
 
         if (!"RECOTIZADO".equalsIgnoreCase(seguimiento.getEstatusCrm())) {
             seguimiento.setEstatusCrm("CONTACTADO");
@@ -588,7 +567,16 @@ public class CrmService {
     // AUXILIARES
     // =========================================================================
 
-    private SeguimientoRemuestreo obtenerYValidarAccesoSeguimiento(UUID seguimientoId, Users currentUser) {
+    private SeguimientoRemuestreo sincronizarSeguimientoGoogle(SeguimientoRemuestreo seg) {
+        String googleEventId = googleCalendarService.sincronizarSeguimiento(seg);
+        if (!Objects.equals(seg.getGoogleEventId(), googleEventId)) {
+            seg.setGoogleEventId(googleEventId);
+            return seguimientoRepository.save(seg);
+        }
+        return seg;
+    }
+
+    public SeguimientoRemuestreo obtenerYValidarAccesoSeguimiento(UUID seguimientoId, Users currentUser) {
         SeguimientoRemuestreo seg = seguimientoRepository.findById(seguimientoId)
                 .orElseThrow(() -> new IllegalArgumentException("El seguimiento de monitoreo solicitado no existe."));
 
@@ -664,5 +652,75 @@ public class CrmService {
             return null;
         }
         return norm;
+    }
+    public Map<String, Object> listarSeguimientosPaginado(
+            String criterio,
+            String estatus,
+            String matriz,
+            Users currentUser,
+            Pageable pageable
+    ) {
+        boolean global = tieneAccesoGlobal(currentUser);
+        Long ejecutivaFiltro = global ? null : currentUser.getId();
+
+        String filtroNorm = (criterio != null && !criterio.trim().isEmpty()) ? criterio.trim() : null;
+        String estatusNorm = normalizarFiltroCatalogo(estatus);
+        String matrizNorm = normalizarFiltroCatalogo(matriz);
+
+        Page<SeguimientoRemuestreo> pagina = seguimientoRepository.buscarSeguimientosPaginado(
+                ejecutivaFiltro,
+                filtroNorm,
+                estatusNorm,
+                matrizNorm,
+                pageable
+        );
+
+        Map<String, Object> respuesta = new LinkedHashMap<>();
+        respuesta.put("seguimientos", pagina.getContent());
+        respuesta.put("page", pagina.getNumber());
+        respuesta.put("size", pagina.getSize());
+        respuesta.put("totalElements", pagina.getTotalElements());
+        respuesta.put("totalPages", pagina.getTotalPages());
+        respuesta.put("kpis", calcularKpisDesdePostgres(ejecutivaFiltro));
+        return respuesta;
+    }
+
+    private Map<String, Object> calcularKpisDesdePostgres(Long ejecutivaFiltro) {
+        List<Object[]> filas = seguimientoRepository.contarPorEstatusCrm(ejecutivaFiltro);
+        long total = 0;
+        long vigentes = 0;
+        long proximos = 0;
+        long urgentes = 0;
+        long vencidos = 0;
+        long contactados = 0;
+        long recotizados = 0;
+        long pausados = 0;
+
+        for (Object[] fila : filas) {
+            String st = fila[0] != null ? fila[0].toString().trim().toUpperCase() : "VIGENTE";
+            long cnt = fila[1] instanceof Number n ? n.longValue() : 0L;
+            total += cnt;
+            switch (st) {
+                case "VIGENTE" -> vigentes += cnt;
+                case "PROXIMO_VENCER" -> proximos += cnt;
+                case "URGENTE" -> urgentes += cnt;
+                case "VENCIDO" -> vencidos += cnt;
+                case "CONTACTADO" -> contactados += cnt;
+                case "RECOTIZADO" -> recotizados += cnt;
+                case "PAUSADO" -> pausados += cnt;
+                default -> { }
+            }
+        }
+
+        Map<String, Object> kpis = new LinkedHashMap<>();
+        kpis.put("total", total);
+        kpis.put("vigentes", vigentes);
+        kpis.put("proximos", proximos);
+        kpis.put("urgentes", urgentes);
+        kpis.put("vencidos", vencidos);
+        kpis.put("contactados", contactados);
+        kpis.put("recotizados", recotizados);
+        kpis.put("pausados", pausados);
+        return kpis;
     }
 }

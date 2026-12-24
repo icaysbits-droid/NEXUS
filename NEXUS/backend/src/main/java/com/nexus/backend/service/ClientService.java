@@ -11,7 +11,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -287,6 +289,55 @@ public class ClientService {
                 throw new AccessDeniedException("No tienes autorización para eliminar un cliente que no pertenece a tu cartera.");
             }
         }
-        clientRepository.delete(cliente);
+                clientRepository.delete(cliente);
+    }
+
+    /**
+     * Búsqueda paginada en PostgreSQL con filtros opcionales de texto y estatus.
+     */
+    public Page<Client> buscarPaginadoConFiltros(
+            String criterio,
+            String estatus,
+            Users usuarioActual,
+            Pageable pageable
+    ) {
+        Long ejecutivaId = tieneAccesoGlobal(usuarioActual) ? null : usuarioActual.getId();
+        String filtro = (criterio != null && !criterio.trim().isEmpty()) ? criterio.trim() : null;
+        String estatusNorm = (estatus != null && !estatus.trim().isEmpty() && !"TODOS".equalsIgnoreCase(estatus.trim()))
+                ? estatus.trim().toUpperCase(Locale.ROOT)
+                : null;
+        return clientRepository.buscarPaginadoConFiltros(ejecutivaId, filtro, estatusNorm, pageable);
+    }
+
+    /**
+     * KPIs de clientes calculados directo en PostgreSQL con GROUP BY.
+     */
+    public Map<String, Object> obtenerKpisPorEstatus(Users usuarioActual) {
+        Long ejecutivaId = tieneAccesoGlobal(usuarioActual) ? null : usuarioActual.getId();
+        List<Object[]> filas = clientRepository.contarPorEstatus(ejecutivaId);
+
+        long total = 0;
+        long activos = 0;
+        long seguimiento = 0;
+        long unicos = 0;
+
+        for (Object[] fila : filas) {
+            String est = fila[0] != null ? fila[0].toString().trim().toUpperCase(Locale.ROOT) : "ACTIVO";
+            long cnt = fila[1] instanceof Number n ? n.longValue() : 0L;
+            total += cnt;
+            switch (est) {
+                case "ACTIVO" -> activos += cnt;
+                case "SEGUIMIENTO" -> seguimiento += cnt;
+                case "UNICO" -> unicos += cnt;
+                default -> { }
+            }
+        }
+
+        Map<String, Object> kpis = new LinkedHashMap<>();
+        kpis.put("total", total);
+        kpis.put("activos", activos);
+        kpis.put("seguimiento", seguimiento);
+        kpis.put("unicos", unicos);
+        return kpis;
     }
 }

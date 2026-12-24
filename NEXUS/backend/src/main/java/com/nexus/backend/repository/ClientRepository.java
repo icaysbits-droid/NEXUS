@@ -80,4 +80,25 @@ public interface ClientRepository extends JpaRepository<Client, UUID> {
        // correlativo
        @Query("SELECT c.claveCliente FROM Client c WHERE c.claveCliente LIKE 'CLI-%' ORDER BY c.claveCliente DESC")
        List<String> findUltimasClaves(Pageable pageable);
+
+       // Búsqueda paginada unificada con filtro opcional de texto, estatus y ejecutiva (PostgreSQL safe)
+       @Query("SELECT c FROM Client c WHERE " +
+                     "(CAST(:ejecutivaId AS long) IS NULL OR c.ejecutivaAsignada.id = :ejecutivaId) AND " +
+                     "(CAST(:estatus AS string) IS NULL OR UPPER(c.estatus) = UPPER(CAST(:estatus AS string))) AND (" +
+                     "CAST(:filtro AS string) IS NULL OR " +
+                     "LOWER(c.claveCliente) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%')) OR " +
+                     "LOWER(c.razonSocial) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%')) OR " +
+                     "LOWER(c.rfc) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%')) OR " +
+                     "(c.curp IS NOT NULL AND LOWER(c.curp) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%'))))")
+       Page<Client> buscarPaginadoConFiltros(
+                     @Param("ejecutivaId") Long ejecutivaId,
+                     @Param("filtro") String filtro,
+                     @Param("estatus") String estatus,
+                     Pageable pageable);
+
+       // Conteo rápido por estatus directo en PostgreSQL (GROUP BY)
+       @Query("SELECT c.estatus, COUNT(c) FROM Client c WHERE " +
+                     "(CAST(:ejecutivaId AS long) IS NULL OR c.ejecutivaAsignada.id = :ejecutivaId) " +
+                     "GROUP BY c.estatus")
+       List<Object[]> contarPorEstatus(@Param("ejecutivaId") Long ejecutivaId);
 }

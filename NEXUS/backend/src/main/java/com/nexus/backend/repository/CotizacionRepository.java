@@ -1,6 +1,8 @@
 package com.nexus.backend.repository;
 
 import com.nexus.backend.model.Cotizacion;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -143,4 +145,28 @@ public interface CotizacionRepository extends JpaRepository<Cotizacion, UUID> {
             @Param("ejecutivaId") Long ejecutivaId,
             @Param("estatus") String estatus
     );
+    // Búsqueda paginada unificada con filtros en PostgreSQL (global o por ejecutiva)
+    @Query("SELECT c FROM Cotizacion c " +
+           "LEFT JOIN c.cliente cl " +
+           "LEFT JOIN c.modelo m WHERE " +
+           "(CAST(:ejecutivaId AS long) IS NULL OR c.ejecutiva.id = :ejecutivaId) AND " +
+           "(CAST(:estatus AS string) IS NULL OR UPPER(c.estatus) = UPPER(CAST(:estatus AS string))) AND (" +
+           "CAST(:filtro AS string) IS NULL OR " +
+           "LOWER(c.folio) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%')) OR " +
+           "LOWER(cl.razonSocial) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%')) OR " +
+           "(cl.claveCliente IS NOT NULL AND LOWER(cl.claveCliente) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%'))) OR " +
+           "(cl.rfc IS NOT NULL AND LOWER(cl.rfc) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%'))) OR " +
+           "(m.folioModelo IS NOT NULL AND LOWER(m.folioModelo) LIKE LOWER(CONCAT('%', CAST(:filtro AS string), '%'))))")
+    Page<Cotizacion> buscarPaginadoConFiltros(
+            @Param("ejecutivaId") Long ejecutivaId,
+            @Param("filtro") String filtro,
+            @Param("estatus") String estatus,
+            Pageable pageable
+    );
+
+    // KPIs de cotizaciones calculados directo en PostgreSQL (COUNT + SUM + GROUP BY)
+    @Query("SELECT c.estatus, COUNT(c), COALESCE(SUM(c.montoTotal), 0) FROM Cotizacion c WHERE " +
+           "(CAST(:ejecutivaId AS long) IS NULL OR c.ejecutiva.id = :ejecutivaId) " +
+           "GROUP BY c.estatus")
+    List<Object[]> contarYSumarPorEstatus(@Param("ejecutivaId") Long ejecutivaId);
 }

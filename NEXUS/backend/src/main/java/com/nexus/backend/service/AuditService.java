@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -143,5 +145,26 @@ public class AuditService {
     @Transactional(readOnly = true)
     public List<AuditLog> obtenerHistorialCompleto() {
         return auditLogRepository.findAllByOrderByTimestampDesc();
+    }
+    /**
+     * Consulta paginada de la bitácora con filtros directo en PostgreSQL.
+     */
+    @Transactional(readOnly = true)
+    public Page<AuditLog> obtenerHistorialPaginado(
+            String criterio,
+            String modulo,
+            String nivel,
+            LocalDateTime desde,
+            LocalDateTime hasta,
+            Pageable pageable
+    ) {
+        String filtro = (criterio != null && !criterio.trim().isEmpty()) ? criterio.trim() : null;
+        String mod = (modulo != null && !modulo.trim().isEmpty() && !"TODOS".equalsIgnoreCase(modulo.trim()))
+                ? modulo.trim().toUpperCase()
+                : null;
+        String niv = (nivel != null && !nivel.trim().isEmpty() && !"TODOS".equalsIgnoreCase(nivel.trim()))
+                ? nivel.trim().toUpperCase()
+                : null;
+        return auditLogRepository.buscarPaginadoConFiltros(filtro, mod, niv, desde, hasta, pageable);
     }
 }

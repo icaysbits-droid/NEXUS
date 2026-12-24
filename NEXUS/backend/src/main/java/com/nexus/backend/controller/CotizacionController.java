@@ -16,6 +16,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -50,12 +54,34 @@ public class CotizacionController {
     // 1. Listar cotizaciones (filtradas automáticamente según rol del usuario)
     // GET /api/cotizaciones
     @GetMapping
-    public ResponseEntity<?> listar(@AuthenticationPrincipal Users currentUser) {
+    public ResponseEntity<?> listar(
+            @AuthenticationPrincipal Users currentUser,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
+            @RequestParam(value = "criterio", required = false) String criterio,
+            @RequestParam(value = "estatus", required = false) String estatus
+    ) {
         if (currentUser == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
         }
+        if (page != null && size != null) {
+            int safePage = Math.max(page, 0);
+            int safeSize = Math.min(Math.max(size, 1), 100);
+            Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by("createdAt").descending());
+            Page<Cotizacion> resultado = cotizacionService.listarPaginadoConFiltros(criterio, estatus, currentUser, pageable);
+            return ResponseEntity.ok(resultado);
+        }
         List<Cotizacion> cotizaciones = cotizacionService.listar(currentUser);
         return ResponseEntity.ok(cotizaciones);
+    }
+
+    // 1.1 KPIs de cotizaciones directo en PostgreSQL
+    @GetMapping("/kpis")
+    public ResponseEntity<?> obtenerKpis(@AuthenticationPrincipal Users currentUser) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        return ResponseEntity.ok(cotizacionService.obtenerKpis(currentUser));
     }
 
     // 2. Búsqueda y filtrado dinámico por folio, cliente o modelo y estatus

@@ -31,3 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Credenciales locales (Vertex AI / Google Cloud) ###
+secrets/
+*.json.key

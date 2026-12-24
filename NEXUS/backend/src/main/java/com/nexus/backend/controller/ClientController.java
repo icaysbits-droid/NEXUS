@@ -80,6 +80,7 @@ public class ClientController {
     public ResponseEntity<?> buscar(
             @AuthenticationPrincipal Users currentUser,
             @RequestParam(value = "criterio", required = false) String criterio,
+            @RequestParam(value = "estatus", required = false) String estatus,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size
     ) {
@@ -91,12 +92,21 @@ public class ClientController {
             int safePage = Math.max(page, 0);
             int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
             Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by("razonSocial").ascending());
-            Page<Client> resultado = clientService.buscarPaginado(criterio, currentUser, pageable);
+            Page<Client> resultado = clientService.buscarPaginadoConFiltros(criterio, estatus, currentUser, pageable);
             return ResponseEntity.ok(resultado);
         }
 
         List<Client> resultados = clientService.buscar(criterio, currentUser);
         return ResponseEntity.ok(resultados);
+    }
+
+    // 2.1 KPIs de clientes calculados directo en PostgreSQL (GROUP BY)
+    @GetMapping("/kpis")
+    public ResponseEntity<?> obtenerKpis(@AuthenticationPrincipal Users currentUser) {
+        if (currentUser == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "No autenticado"));
+        }
+        return ResponseEntity.ok(clientService.obtenerKpisPorEstatus(currentUser));
     }
 
     // 3. Consultar la siguiente clave correlativa de cliente (Ej: CLI-0001)

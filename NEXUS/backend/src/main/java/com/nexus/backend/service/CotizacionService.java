@@ -24,6 +24,8 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -914,5 +916,68 @@ public class CotizacionService {
             throw new IllegalArgumentException("La URL del PDF debe utilizar esquema seguro https:// o una ruta relativa válida.");
         }
         return trimmed;
+    }
+    /**
+     * Listado paginado de cotizaciones con filtros directo en PostgreSQL.
+     */
+    public Page<Cotizacion> listarPaginadoConFiltros(
+            String criterio,
+            String estatus,
+            Users usuarioActual,
+            Pageable pageable
+    ) {
+        Long ejecutivaId = tieneAccesoGlobal(usuarioActual) ? null : usuarioActual.getId();
+        String filtro = (criterio != null && !criterio.trim().isEmpty()) ? criterio.trim() : null;
+        String est = (estatus != null && !estatus.trim().isEmpty() && !"TODOS".equalsIgnoreCase(estatus.trim()))
+                ? estatus.trim().toUpperCase()
+                : null;
+        return cotizacionRepository.buscarPaginadoConFiltros(ejecutivaId, filtro, est, pageable);
+    }
+
+    /**
+     * KPIs de cotizaciones calculados directo en PostgreSQL (COUNT + SUM + GROUP BY).
+     */
+    public Map<String, Object> obtenerKpis(Users usuarioActual) {
+        Long ejecutivaId = tieneAccesoGlobal(usuarioActual) ? null : usuarioActual.getId();
+        List<Object[]> filas = cotizacionRepository.contarYSumarPorEstatus(ejecutivaId);
+
+        long total = 0;
+        long pendientes = 0;
+        long aprobadas = 0;
+        long rechazadas = 0;
+        long borradores = 0;
+        long vencidas = 0;
+        BigDecimal montoTotal = BigDecimal.ZERO;
+        BigDecimal montoAprobado = BigDecimal.ZERO;
+
+        for (Object[] fila : filas) {
+            String est = fila[0] != null ? fila[0].toString().trim().toUpperCase() : "PENDIENTE";
+            long cnt = fila[1] instanceof Number n ? n.longValue() : 0L;
+            BigDecimal sum = fila[2] instanceof BigDecimal b ? b : BigDecimal.ZERO;
+            total += cnt;
+            montoTotal = montoTotal.add(sum);
+            switch (est) {
+                case "PENDIENTE" -> pendientes += cnt;
+                case "APROBADA" -> {
+                    aprobadas += cnt;
+                    montoAprobado = montoAprobado.add(sum);
+                }
+                case "RECHAZADA" -> rechazadas += cnt;
+                case "BORRADOR" -> borradores += cnt;
+                case "VENCIDA" -> vencidas += cnt;
+                default -> { }
+            }
+        }
+
+        Map<String, Object> kpis = new LinkedHashMap<>();
+        kpis.put("total", total);
+        kpis.put("pendientes", pendientes);
+        kpis.put("aprobadas", aprobadas);
+        kpis.put("rechazadas", rechazadas);
+        kpis.put("borradores", borradores);
+        kpis.put("vencidas", vencidas);
+        kpis.put("montoTotal", montoTotal);
+        kpis.put("montoAprobado", montoAprobado);
+        return kpis;
     }
 }
