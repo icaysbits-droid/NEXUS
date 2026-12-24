@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useCallback, useState, useMemo, useRef } from 'react';
 import EjecutivaNav from './EjecutivaNav';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -7,15 +7,35 @@ import Tooltip from '@mui/material/Tooltip';
 import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import TextField from '@mui/material/TextField';
 import CotizacionDrawer from './CotizacionDrawer';
 import CotizacionPreviewModal from './CotizacionPreviewModal';
 import ConfirmarInvalidacionDialog from '../comun/ConfirmarInvalidacionDialog';
+import BarraPaginacion from '../comun/BarraPaginacion';
+import CampoBusquedaServidor from '../comun/CampoBusquedaServidor';
+import AutocompleteClienteServidor from '../comun/AutocompleteClienteServidor';
 import { requiereAvisoInvalidacion } from '../../services/cotizacionReglasService';
 import { guardarMetaVEF04, obtenerMetaVEF04 } from '../../utils/cotizacionVef04';
-import { useClientes } from '../../hooks/useClientes';
 import { useModelCot } from '../../hooks/useModelCot';
-import { useCotizaciones } from '../../hooks/useCotizaciones';
+import { createCliente } from '../../services/clientService';
+import {
+  createCotizacion,
+  deleteCotizacion,
+  getSiguienteFolioCotizacion,
+  updateCotizacion,
+} from '../../services/cotizacionService';
+import {
+  getCotizacionesKpis,
+  KPIS_COTIZACIONES_VACIOS,
+  listarCotizacionesPaginado,
+} from '../../services/cotizacionesPaginadoService';
+import { useConsultaServidor, usePaginacionServidor } from '../../services/paginacionService';
 import { whatsappService } from '../../services/whatsappService';
+import { gmailService } from '../../services/gmailService';
 import { generarPdfCotizacionParaEnvio } from '../../services/cotizacionPdfService';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
@@ -95,21 +115,69 @@ function WhatsAppTableIcon(props) {
   );
 }
 
-export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotizaciones', setActiveTab }) {
-  // Cotizaciones desde la base de datos viva
-  const {
-    cotizaciones,
-    loading: loadingCotizaciones,
-    error: errorCotizaciones,
-    siguienteFolio,
-    loadCotizaciones,
-    crearNuevaCotizacion,
-    updateCotizacion,
-    eliminarCotizacion
-  } = useCotizaciones();
+function EmailTableIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 15 }}>
+      <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z" />
+    </SvgIcon>
+  );
+}
 
-  const [busqueda, setBusqueda] = useState('');
+export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotizaciones', setActiveTab }) {
+  // Búsqueda y filtro en PostgreSQL (folio, cliente o modelo) con debounce de 300 ms
+  // `criterio` llega ya con debounce desde CampoBusquedaServidor (escribir no repinta la tabla)
+  const [criterio, setCriterio] = useState('');
   const [filtroEstatus, setFiltroEstatus] = useState('TODOS');
+  const filtros = useMemo(() => ({ criterio, estatus: filtroEstatus }), [criterio, filtroEstatus]);
+
+  // Cotizaciones paginadas en el servidor (25/50/100 por página, más recientes primero)
+  const tabla = usePaginacionServidor({
+    filtros,
+    mensajeError: 'No se pudieron cargar las cotizaciones.',
+    cargar: ({ page, size, filtros: f, signal }) =>
+      listarCotizacionesPaginado({ ...f, page, size, signal }),
+  });
+
+  // KPIs con COUNT + SUM por estatus en PostgreSQL (toda la cartera, no solo la página)
+  const consultaKpis = useConsultaServidor(
+    getCotizacionesKpis,
+    'kpis-cotizaciones',
+    'No se pudieron cargar los indicadores de cotizaciones.',
+  );
+  const kpis = consultaKpis.data ?? KPIS_COTIZACIONES_VACIOS;
+
+  const consultaFolio = useConsultaServidor(
+    () => getSiguienteFolioCotizacion(),
+    'siguiente-folio',
+    'No se pudo consultar el siguiente folio.',
+  );
+  const siguienteFolio = consultaFolio.data || 'COT-0001';
+
+  // Respuesta del servidor tras editar en celda: se muestra al instante hasta que llega la página recargada
+  const [actualizadas, setActualizadas] = useState({});
+  const [itemsBase, setItemsBase] = useState(tabla.items);
+  if (itemsBase !== tabla.items) {
+    setItemsBase(tabla.items);
+    setActualizadas({});
+  }
+  const cotizaciones = useMemo(
+    () => tabla.items.map((c) => actualizadas[c.id] ?? c),
+    [tabla.items, actualizadas],
+  );
+
+  const loadingCotizaciones = tabla.loading;
+  const errorCotizaciones = tabla.error;
+  const hayFiltros = Boolean(criterio) || filtroEstatus !== 'TODOS';
+
+  const { recargar: recargarTabla } = tabla;
+  const { recargar: recargarKpis } = consultaKpis;
+  const { recargar: recargarFolio } = consultaFolio;
+  // Tras crear, editar, enviar o eliminar: página actual, KPIs y siguiente folio
+  const recargarCotizaciones = useCallback(() => {
+    recargarTabla();
+    recargarKpis();
+    recargarFolio();
+  }, [recargarTabla, recargarKpis, recargarFolio]);
   const [openDrawer, setOpenDrawer] = useState(false);
   const [cotizacionAFormalizar, setCotizacionAFormalizar] = useState(null);
   const [modoDrawerInicial, setModoDrawerInicial] = useState('FORMAL_VEF04');
@@ -143,8 +211,12 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
   const [enviandoWhatsAppId, setEnviandoWhatsAppId] = useState(null);
   const [enviadosWhatsAppMap, setEnviadosWhatsAppMap] = useState({});
 
-  // Clientes y modelos desde la base de datos
-  const { clientes, createCliente } = useClientes();
+  // Estado para envío opcional por correo (@icays.mx / Gmail API)
+  const [correoModalCotizacion, setCorreoModalCotizacion] = useState(null);
+  const [correoForm, setCorreoForm] = useState({ destinatario: '', asunto: '', mensaje: '' });
+  const [enviandoCorreo, setEnviandoCorreo] = useState(false);
+
+  // Modelos del catálogo (los clientes se buscan en el servidor; no se descarga la cartera completa)
   const { modelCoti: catalogoModelos, loading: loadingModelos } = useModelCot();
 
   // Helpers para extraer valores de campos con compatibilidad
@@ -165,35 +237,24 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
   const parseMonto = (val) =>
     typeof val === 'number' ? val : parseFloat(val) || 0;
 
-  const filtradas = cotizaciones.filter((c) => {
-    const q = busqueda.toLowerCase().trim();
-    const clienteNom = getClienteNombre(c).toLowerCase();
-    const clienteClv = getClienteClave(c).toLowerCase();
-    const modFolio = getModeloFolio(c).toLowerCase();
-    const folio = (c.folio || '').toLowerCase();
-
-    const matchText =
-      !q ||
-      folio.includes(q) ||
-      clienteNom.includes(q) ||
-      clienteClv.includes(q) ||
-      modFolio.includes(q);
-
-    const matchEstatus = filtroEstatus === 'TODOS' || (c.estatus || '').toUpperCase() === filtroEstatus;
-    return matchText && matchEstatus;
-  });
-
-  const kpis = useMemo(() => {
-    const totalMonto = cotizaciones.reduce((acc, curr) => acc + parseMonto(curr.montoTotal), 0);
-    const aprobadas = cotizaciones.filter((c) => (c.estatus || '').toUpperCase() === 'APROBADA').length;
-    const pendientes = cotizaciones.filter((c) => (c.estatus || '').toUpperCase() === 'PENDIENTE').length;
-    return { totalMonto, aprobadas, pendientes };
+  // Clientes ya presentes en la página (cada cotización trae su cliente embebido): respaldo para PDF y vista previa
+  const clientesConocidos = useMemo(() => {
+    const porId = new Map();
+    cotizaciones.forEach((c) => {
+      if (c.cliente?.id != null && !porId.has(String(c.cliente.id))) porId.set(String(c.cliente.id), c.cliente);
+    });
+    return Array.from(porId.values());
   }, [cotizaciones]);
+
+  // La cotización que se edita puede no estar en la página visible (por ejemplo, abierta desde la vista previa)
+  const buscarCotizacion = (id) =>
+    cotizaciones.find((item) => String(item.id) === String(id)) ||
+    (cotizacionAFormalizar && String(cotizacionAFormalizar.id) === String(id) ? cotizacionAFormalizar : undefined);
 
   const resolveClienteDeCotizacion = (c) => {
     if (c.cliente && (c.cliente.telefono || c.cliente.razonSocial)) return c.cliente;
     if (c.clienteId) {
-      const found = clientes.find((cli) => String(cli.id) === String(c.clienteId));
+      const found = clientesConocidos.find((cli) => String(cli.id) === String(c.clienteId));
       if (found) return found;
     }
     return c.cliente || {};
@@ -242,7 +303,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
     try {
       // B.1: PDF real de la cotización en memoria (firmas pedidas justo antes y descartadas al terminar)
       const { blob, filename } = await generarPdfCotizacionParaEnvio(cotizacion, {
-        clientes,
+        clientes: clientesConocidos,
         catalogoModelos,
         user
       });
@@ -274,9 +335,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         message: `${cotizacion.folio || 'Cotización'}: ${mensajeBackend} con su PDF, mediante la línea ${aliasLinea}.`
       });
 
-      if (loadCotizaciones) {
-        loadCotizaciones().catch(() => {});
-      }
+      recargarCotizaciones();
     } catch (err) {
       // 401: el aviso global de sesión expirada ya regresa al login (F9)
       if (err?.status === 401) return;
@@ -288,6 +347,63 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       });
     } finally {
       setEnviandoWhatsAppId(null);
+    }
+  };
+
+  const handleAbrirModalCorreo = (cotizacion) => {
+    const cliente = resolveClienteDeCotizacion(cotizacion);
+    const metaLocal = obtenerMetaVEF04(cotizacion.id, cotizacion.folio);
+    const correoInicial =
+      metaLocal?.datosFiscales?.correo ||
+      cliente?.correo ||
+      '';
+    const folio = cotizacion.folio || 'Cotización';
+    const nombreCliente = getClienteNombre(cotizacion);
+    setCorreoForm({
+      destinatario: correoInicial,
+      asunto: `Cotización ${folio} — ICAYS`,
+      mensaje: `Estimado(a) ${nombreCliente},\n\nAdjuntamos la cotización ${folio} para su revisión.\n\nQuedamos atentos a cualquier duda o comentario.`,
+    });
+    setCorreoModalCotizacion(cotizacion);
+  };
+
+  const handleEnviarCotizacionCorreo = async () => {
+    if (!correoModalCotizacion) return;
+    if (!correoForm.destinatario.trim()) {
+      setWhatsappToast({
+        open: true,
+        severity: 'warning',
+        message: 'Captura el correo electrónico de destino.',
+      });
+      return;
+    }
+
+    setEnviandoCorreo(true);
+    try {
+      const { blob, filename } = await generarPdfCotizacionParaEnvio(correoModalCotizacion, {
+        clientes: clientesConocidos,
+        catalogoModelos,
+        user,
+      });
+      const res = await gmailService.enviarCotizacion(correoModalCotizacion.id, blob, filename, {
+        destinatario: correoForm.destinatario,
+        asunto: correoForm.asunto,
+        mensaje: correoForm.mensaje,
+      });
+      setWhatsappToast({
+        open: true,
+        severity: 'success',
+        message: res?.mensaje || `Cotización enviada por correo a ${correoForm.destinatario}.`,
+      });
+      setCorreoModalCotizacion(null);
+    } catch (err) {
+      setWhatsappToast({
+        open: true,
+        severity: 'error',
+        message: err?.message || 'No se pudo enviar la cotización por correo.',
+      });
+    } finally {
+      setEnviandoCorreo(false);
     }
   };
 
@@ -333,11 +449,11 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       clienteId: clienteIdFinal
     };
 
+    // Se toma antes de guardar: después del PUT la cotización ya regresó a PENDIENTE
+    const cotAntesDeGuardar = _formalizarCotizacionId ? buscarCotizacion(_formalizarCotizacionId) : undefined;
+
     if (_formalizarCotizacionId) {
-      const cotActual = cotizaciones.find(
-        (item) => String(item.id) === String(_formalizarCotizacionId)
-      );
-      const aviso = requiereAvisoInvalidacion(cotActual, cleanPayload);
+      const aviso = requiereAvisoInvalidacion(cotAntesDeGuardar, cleanPayload);
       if (aviso.requiereConfirmacion) {
         const confirmado = await new Promise((resolve) => {
           setConfirmInvalidacion({
@@ -355,7 +471,9 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
 
     const resultado = _formalizarCotizacionId
       ? await updateCotizacion(_formalizarCotizacionId, cleanPayload)
-      : await crearNuevaCotizacion(cleanPayload);
+      : await createCotizacion(cleanPayload);
+
+    recargarCotizaciones();
 
     if (resultado) {
       if (_vef04Meta) {
@@ -367,13 +485,10 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       }
 
       if (_formalizarCotizacionId) {
-        const cotActual = cotizaciones.find(
-          (item) => String(item.id) === String(_formalizarCotizacionId)
-        );
         setWhatsappToast({
           open: true,
           severity: 'success',
-          message: cotActual?.autorizadaPor
+          message: cotAntesDeGuardar?.autorizadaPor
             ? 'La cotización regresó a PENDIENTE.'
             : `Cotización ${resultado.folio || ''} formalizada exitosamente a VEF-04.`
         });
@@ -421,7 +536,9 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
     setEditingCell({ id: null, field: null });
   };
 
-  const handleCommitEdit = async (id, field) => {
+  const handleCommitEdit = (id, field) => confirmarCambioCelda(id, field, editValue);
+
+  const confirmarCambioCelda = async (id, field, valorCapturado) => {
     if (savingCellRef.current || editingCell.id !== id || editingCell.field !== field) return;
 
     const cotizacion = cotizaciones.find((item) => item.id === id);
@@ -430,7 +547,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       return;
     }
 
-    let val = editValue;
+    let val = valorCapturado;
     if (field === 'subtotal') {
       const parsed = parseFloat(val);
       if (isNaN(parsed) || parsed < 0) {
@@ -459,13 +576,16 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
       return;
     }
 
-    const cotActual = cotizaciones.find((item) => item.id === id);
-    const aviso = requiereAvisoInvalidacion(cotActual, { [field]: val });
+    const aviso = requiereAvisoInvalidacion(cotizacion, { [field]: val });
 
     const ejecutarGuardado = async () => {
       savingCellRef.current = true;
       try {
-        await updateCotizacion(id, { [field]: val });
+        const actualizada = await updateCotizacion(id, { [field]: val });
+        if (actualizada?.id != null) {
+          setActualizadas((prev) => ({ ...prev, [id]: actualizada }));
+        }
+        recargarCotizaciones();
         if (aviso.nivel === 'autorizacion') {
           setWhatsappToast({
             open: true,
@@ -531,18 +651,21 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
 
       if (field === 'clienteId') {
         return (
-          <select {...commonHandlers} className="inline-cell-select">
-            {c.cliente?.id && !clientes.some((cli) => String(cli.id) === String(c.cliente.id)) && (
-              <option value={c.cliente.id}>
-                {getClienteClave(c)} - {getClienteNombre(c)}
-              </option>
-            )}
-            {clientes.map((cli) => (
-              <option key={cli.id} value={cli.id}>
-                {cli.claveCliente || cli.clave_cliente || 'CLI'} - {cli.razonSocial || cli.razon_social || cli.rfc}
-              </option>
-            ))}
-          </select>
+          // Búsqueda en el servidor: elegir guarda; Escape o salir del campo cancela
+          <AutocompleteClienteServidor
+            value={c.cliente?.id != null ? c.cliente : null}
+            onChange={(nuevo) =>
+              nuevo ? confirmarCambioCelda(c.id, field, String(nuevo.id)) : handleCancelEdit()
+            }
+            onBlur={handleCancelEdit}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') handleCancelEdit();
+            }}
+            label=""
+            autoFocus
+            openOnFocus
+            disableClearable
+          />
         );
       }
 
@@ -654,7 +777,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
               <div className="kpi-content">
                 <span className="kpi-label">Total Cotizado:</span>
                 <span className="kpi-value">
-                  ${kpis.totalMonto.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                  ${kpis.montoTotal.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                 </span>
                 <span className="kpi-extra">(MXN)</span>
               </div>
@@ -666,7 +789,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
               </div>
               <div className="kpi-content">
                 <span className="kpi-label">Aprobadas:</span>
-                <span className="kpi-value">{kpis.aprobadas}</span>
+                <span className="kpi-value">{kpis.aprobadas.toLocaleString('es-MX')}</span>
                 <span className="kpi-extra">cotizaciones</span>
               </div>
             </div>
@@ -677,7 +800,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
               </div>
               <div className="kpi-content">
                 <span className="kpi-label">Pendientes:</span>
-                <span className="kpi-value">{kpis.pendientes}</span>
+                <span className="kpi-value">{kpis.pendientes.toLocaleString('es-MX')}</span>
                 <span className="kpi-extra">por autorizar</span>
               </div>
             </div>
@@ -687,12 +810,10 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
           <div className="core-panel-card" style={{ marginTop: '16px' }}>
             <div className="core-panel-toolbar">
               <div className="core-toolbar-filters">
-                <input
-                  type="text"
+                <CampoBusquedaServidor
+                  onBuscar={setCriterio}
                   placeholder="Buscar por folio (COT-...), cliente o modelo..."
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  className="core-search-input"
+                  ariaLabel="Buscar cotizaciones"
                   style={{ minWidth: '320px' }}
                 />
                 <select
@@ -714,21 +835,23 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                     size="small"
                     variant="outlined"
                     color="error"
-                    onClick={loadCotizaciones}
+                    onClick={recargarCotizaciones}
                     sx={{ textTransform: 'none', fontSize: '11.5px' }}
                   >
                     Reintentar
                   </Button>
                 )}
                 <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 600 }}>
-                  {loadingCotizaciones ? 'Cargando cotizaciones...' : `${filtradas.length} cotizaciones registradas`}
+                  {tabla.cargandoInicial
+                    ? 'Cargando cotizaciones...'
+                    : `${tabla.totalElements.toLocaleString('es-MX')} ${hayFiltros ? 'coincidencias' : 'cotizaciones registradas'}`}
                 </span>
               </div>
             </div>
 
-            {errorCotizaciones && (
+            {(errorCotizaciones || consultaKpis.error) && (
               <div style={{ padding: '10px 14px', backgroundColor: '#fef2f2', color: '#b91c1c', fontSize: '12.5px', borderBottom: '1px solid #fecaca' }}>
-                {errorCotizaciones}
+                {errorCotizaciones || consultaKpis.error}
               </div>
             )}
 
@@ -763,20 +886,20 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                   </tr>
                 </thead>
                 <tbody>
-                  {loadingCotizaciones && cotizaciones.length === 0 ? (
+                  {tabla.cargandoInicial || (loadingCotizaciones && cotizaciones.length === 0) ? (
                     <tr>
                       <td colSpan={11} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                         Cargando cotizaciones desde el servidor...
                       </td>
                     </tr>
-                  ) : filtradas.length === 0 ? (
+                  ) : cotizaciones.length === 0 ? (
                     <tr>
                       <td colSpan={11} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
-                        No hay cotizaciones registradas {busqueda ? 'que coincidan con la búsqueda' : 'en la base de datos'}.
+                        No hay cotizaciones registradas {hayFiltros ? 'que coincidan con la búsqueda o el estatus seleccionado' : 'en la base de datos'}.
                       </td>
                     </tr>
                   ) : (
-                    filtradas.map((c) => {
+                    cotizaciones.map((c) => {
                       const clienteNom = getClienteNombre(c);
                       const clienteClv = getClienteClave(c);
                       const esUnico = esClienteUnicoRow(c);
@@ -951,6 +1074,24 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                                 );
                               })()}
 
+                              <Tooltip title="Enviar cotización por correo (@icays.mx)" arrow>
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleAbrirModalCorreo(c)}
+                                  sx={{
+                                    width: 28,
+                                    height: 28,
+                                    color: '#0369a1',
+                                    backgroundColor: '#e0f2fe',
+                                    '&:hover': {
+                                      backgroundColor: '#bae6fd'
+                                    }
+                                  }}
+                                >
+                                  <EmailTableIcon />
+                                </IconButton>
+                              </Tooltip>
+
                               <Tooltip title="Vista Previa / PDF VEF-04" arrow>
                                 <IconButton
                                   size="small"
@@ -1004,6 +1145,17 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                 </tbody>
               </table>
             </div>
+
+            <BarraPaginacion
+              page={tabla.page}
+              size={tabla.size}
+              totalElements={tabla.totalElements}
+              totalPages={tabla.totalPages}
+              onPageChange={tabla.setPage}
+              onSizeChange={tabla.setSize}
+              loading={tabla.loading}
+              sustantivo="cotizaciones"
+            />
           </div>
         </div>
 
@@ -1060,8 +1212,9 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
                   onClick={async () => {
                     try {
                       setEliminando(true);
-                      await eliminarCotizacion(cotizacionAEliminar.id);
+                      await deleteCotizacion(cotizacionAEliminar.id);
                       setCotizacionAEliminar(null);
+                      recargarCotizaciones();
                     } catch (err) {
                       console.error('Error al eliminar cotización:', err);
                       alert('No se pudo eliminar la cotización: ' + (err.message || 'Error en el servidor'));
@@ -1086,12 +1239,11 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
           setCotizacionAFormalizar(null);
         }}
         onSave={handleCrearCotizacion}
-        clientes={clientes}
         catalogoModelos={catalogoModelos}
         loadingModelos={loadingModelos}
         siguienteFolio={siguienteFolio}
         user={user}
-        totalCotizaciones={cotizaciones.length}
+        totalCotizaciones={kpis.total}
         cotizacionInicial={cotizacionAFormalizar}
         modoInicial={modoDrawerInicial}
         onAbrirVistaPrevia={(borrador, meta) => {
@@ -1110,7 +1262,7 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
           setPreviewModoBorrador(false);
         }}
         cotizacion={previewCotizacion}
-        clientes={clientes}
+        clientes={clientesConocidos}
         catalogoModelos={catalogoModelos}
         user={user}
         metaOverride={previewMetaOverride}
@@ -1128,6 +1280,62 @@ export default function CotizacionEjecutiva({ user, onLogout, activeTab = 'cotiz
         onCancel={() => confirmInvalidacion?.onCancel?.()}
         onConfirm={() => confirmInvalidacion?.onConfirm?.()}
       />
+
+      <Dialog
+        open={Boolean(correoModalCotizacion)}
+        onClose={() => !enviandoCorreo && setCorreoModalCotizacion(null)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700, fontSize: '16px', color: '#0f2a4a' }}>
+          Enviar cotización por correo ({correoModalCotizacion?.folio || ''})
+        </DialogTitle>
+        <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <TextField
+            size="small"
+            fullWidth
+            required
+            type="email"
+            label="Correo de destino"
+            value={correoForm.destinatario}
+            onChange={(e) => setCorreoForm((p) => ({ ...p, destinatario: e.target.value }))}
+          />
+          <TextField
+            size="small"
+            fullWidth
+            required
+            label="Asunto"
+            value={correoForm.asunto}
+            onChange={(e) => setCorreoForm((p) => ({ ...p, asunto: e.target.value }))}
+          />
+          <TextField
+            size="small"
+            fullWidth
+            multiline
+            rows={4}
+            label="Mensaje"
+            value={correoForm.mensaje}
+            onChange={(e) => setCorreoForm((p) => ({ ...p, mensaje: e.target.value }))}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button
+            onClick={() => setCorreoModalCotizacion(null)}
+            disabled={enviandoCorreo}
+            sx={{ textTransform: 'none' }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            disabled={enviandoCorreo}
+            onClick={() => void handleEnviarCotizacionCorreo()}
+            sx={{ textTransform: 'none', fontWeight: 700, backgroundColor: '#0284c7' }}
+          >
+            {enviandoCorreo ? 'Enviando...' : 'Enviar por correo'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Notificación del envío automático de WhatsApp */}
       <Snackbar

@@ -8,24 +8,35 @@ import crmService from '../../services/crmService';
 import { formatearFechaHora } from '../../services/fechaService';
 
 function BellIcon(props) {
+  // Ícono combinado de Radar + Renovación (en sintonía con Radar de clientes)
   return (
     <SvgIcon {...props} sx={{ fontSize: 18 }}>
       <path
-        d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"
+        d="M21 12a9 9 0 1 1-3.2-6.9"
         fill="none"
         stroke="currentColor"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path
-        d="M13.73 21a2 2 0 0 1-3.46 0"
+      <polyline
+        points="21 3 21 8 16 8"
         fill="none"
         stroke="currentColor"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      <circle
+        cx="12"
+        cy="12"
+        r="4.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeDasharray="3 2"
+      />
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" />
     </SvgIcon>
   );
 }
@@ -147,8 +158,8 @@ export default function CrmNotificacionesBell({ onNavigateCrm, collapsed = false
       <Tooltip
         title={
           totalNoLeidas > 0
-            ? `Alertas de Monitoreo (${totalNoLeidas} sin leer)`
-            : 'Alertas de Monitoreo (sin alertas pendientes)'
+            ? `Alertas renovaciones (${totalNoLeidas} sin leer)`
+            : 'Alertas renovaciones (sin renovaciones pendientes)'
         }
         placement="right"
         arrow
@@ -159,7 +170,7 @@ export default function CrmNotificacionesBell({ onNavigateCrm, collapsed = false
           className={`nav-item ${open ? 'active' : ''}`}
           onClick={handleOpen}
           style={{ justifyContent: collapsed ? 'center' : 'space-between', position: 'relative' }}
-          aria-label="Alertas de Monitoreo"
+          aria-label="Alertas renovaciones"
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <span className="nav-icon" style={{ position: 'relative', display: 'inline-flex' }}>
@@ -188,7 +199,7 @@ export default function CrmNotificacionesBell({ onNavigateCrm, collapsed = false
                 </span>
               )}
             </span>
-            {!collapsed && <span>Alertas de Monitoreo</span>}
+            {!collapsed && <span>Alertas renovaciones</span>}
           </span>
 
           {!collapsed && totalNoLeidas > 0 && (
@@ -245,7 +256,7 @@ export default function CrmNotificacionesBell({ onNavigateCrm, collapsed = false
         >
           <div>
             <div style={{ fontWeight: 800, fontSize: '14px', color: '#0f2a4a' }}>
-              Alertas de Monitoreo
+              Alertas renovaciones
             </div>
             <div style={{ fontSize: '11.5px', color: '#64748b' }}>
               {totalNoLeidas > 0

@@ -113,6 +113,18 @@ function InfoBookIcon(props) {
   );
 }
 
+// Icono Formatos (Hoja de cálculo)
+function FormatosIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+      <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" strokeWidth="2" />
+      <line x1="3" y1="15" x2="21" y2="15" stroke="currentColor" strokeWidth="2" />
+      <line x1="9" y1="9" x2="9" y2="21" stroke="currentColor" strokeWidth="2" />
+    </SvgIcon>
+  );
+}
+
 // Icono Salir / Logout
 function LogoutIcon(props) {
   return (
@@ -223,14 +235,14 @@ export default function EjecutivaNav({ activeTab = 'clientes', setActiveTab, use
               </button>
             </Tooltip>
 
-            <Tooltip title="Seguimiento de Monitoreo" placement="right" arrow disableHoverListener={!collapsed}>
+            <Tooltip title="Radar de clientes" placement="right" arrow disableHoverListener={!collapsed}>
               <button
                 type="button"
                 className={`nav-item ${activeTab === 'crm' ? 'active' : ''}`}
                 onClick={() => setActiveTab && setActiveTab('crm')}
               >
                 <span className="nav-icon"><CrmCalendarIcon /></span>
-                {!collapsed && <span>Seguimiento de Monitoreo</span>}
+                {!collapsed && <span>Radar de clientes</span>}
               </button>
             </Tooltip>
 
@@ -299,6 +311,17 @@ export default function EjecutivaNav({ activeTab = 'clientes', setActiveTab, use
               >
                 <span className="nav-icon"><InfoBookIcon /></span>
                 {!collapsed && <span>Guía Técnica</span>}
+              </button>
+            </Tooltip>
+
+            <Tooltip title="Formatos" placement="right" arrow disableHoverListener={!collapsed}>
+              <button
+                type="button"
+                className={`nav-item ${activeTab === 'formatos' ? 'active' : ''}`}
+                onClick={() => setActiveTab && setActiveTab('formatos')}
+              >
+                <span className="nav-icon"><FormatosIcon /></span>
+                {!collapsed && <span>Formatos</span>}
               </button>
             </Tooltip>
           </nav>

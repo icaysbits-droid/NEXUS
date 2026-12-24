@@ -225,7 +225,7 @@ export interface CotizacionDrawerProps {
   open: boolean;
   onClose: () => void;
   onSave: (payload: CotizacionCreatePayload) => Promise<CotizacionRecord | void>;
-  clientes: ClienteCatalogoItem[];
+  /** Los clientes se buscan en el servidor (`useBusquedaClientesServidor`); ya no se recibe la lista completa. */
   catalogoModelos: ModeloCatalogoItem[];
   loadingModelos?: boolean;
   siguienteFolio?: string;

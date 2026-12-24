@@ -1,26 +1,56 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, lazy, startTransition } from 'react';
 import './App.css';
+// El login se carga directo: es lo primero que se ve sin sesión
 import AuthForm from './components/AuthForm.jsx';
-import ClientesEjecutiva from './components/ejecutiva/ClientesEjecutiva.jsx';
-import ListaGeneralEjecutiva from './components/ejecutiva/ListaGeneralEjecutiva.jsx';
-import CotizacionEjecutiva from './components/ejecutiva/CotizacionEjecutiva.jsx';
-import GenerarSsEjecutiva from './components/ejecutiva/GenerarSsEjecutiva.jsx';
-import SupervisionEjecutiva from './components/ejecutiva/SupervisionEjecutiva';
-import SeguimientoCrm from './components/ejecutiva/SeguimientoCrm.jsx';
-import ModelosEjecutiva from './components/ejecutiva/ModelosEjecutiva.jsx';
-import GuiaTecnicaComercial from './components/ejecutiva/GuiaTecnicaComercial.jsx';
-import CoreControlShell from './components/core-control/CoreControlShell.jsx';
-import JefaVentasShell from './components/jefa-ventas/JefaVentasShell.jsx';
+// Orden fijo de las hojas de estilo: con las pantallas bajo demanda (React.lazy), cada hoja se
+// inyectaría al abrir su pantalla y la cascada cambiaría según la navegación. Se importan aquí,
+// en el mismo orden que tenían antes del code splitting; una hoja nueva va al final.
+import './css/EjecutivaDashboard.css';
+import './css/ClienteDrawer.css';
+import './css/clientes_eject.css';
+import './css/ListaGeneral.css';
+import './css/AutocompleteCatalogo.css';
+import './css/Cotizaciones.css';
+import './css/CotizacionVEF04.css';
+import './css/core_control.css';
+import './css/SupervisionBandejas.css';
+import './css/SeguimientoCrm.css';
+import './css/FormatosSheets.css';
+import './css/FormatoCanvaEditor.css';
+import CargaDiferida from './components/comun/CargaDiferida.jsx';
 import { getActiveSession, clearAuthSession, parseJwt } from './services/auth.js';
 import { purgarCacheFirmasLocal } from './services/firmaService';
 import { SESION_EXPIRADA_EVENT, MENSAJE_SESION_EXPIRADA_DEFAULT } from './services/sesionService';
 import { reiniciarBandejaSupervision } from './services/supervisionBandejaService';
+import { hayResultadoCallbackGoogle } from './services/googleCalendarService';
+
+// Code splitting por rol y pantalla: cada entorno y cada pestaña se descarga solo al abrirse
+// (una Ejecutiva nunca baja el código de Core Control ni de la Jefa de Ventas).
+const CoreControlShell = lazy(() => import('./components/core-control/CoreControlShell.jsx'));
+const JefaVentasShell = lazy(() => import('./components/jefa-ventas/JefaVentasShell.jsx'));
+const ClientesEjecutiva = lazy(() => import('./components/ejecutiva/ClientesEjecutiva.jsx'));
+const ListaGeneralEjecutiva = lazy(() => import('./components/ejecutiva/ListaGeneralEjecutiva.jsx'));
+const CotizacionEjecutiva = lazy(() => import('./components/ejecutiva/CotizacionEjecutiva.jsx'));
+const GenerarSsEjecutiva = lazy(() => import('./components/ejecutiva/GenerarSsEjecutiva.jsx'));
+const SupervisionEjecutiva = lazy(() => import('./components/ejecutiva/SupervisionEjecutiva'));
+const SeguimientoCrm = lazy(() => import('./components/ejecutiva/SeguimientoCrm.jsx'));
+const ModelosEjecutiva = lazy(() => import('./components/ejecutiva/ModelosEjecutiva.jsx'));
+const GuiaTecnicaComercial = lazy(() => import('./components/ejecutiva/GuiaTecnicaComercial.jsx'));
+const FormatosSheets = lazy(() => import('./components/ejecutiva/FormatosSheets.jsx'));
 
 function App() {
   const [session, setSession] = useState({ token: null, user: null });
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('clientes');
+  // De regreso del OAuth2 de Google Calendar se abre directo Radar de clientes (ahí se confirma)
+  const [activeTab, setActiveTabInmediato] = useState(() => (hayResultadoCallbackGoogle() ? 'crm' : 'clientes'));
   const [expiredNotice, setExpiredNotice] = useState('');
+
+  // Cada pantalla de la Ejecutiva trae su propio menú lateral: el cambio de pestaña va en
+  // transición para conservar la pantalla actual mientras llega el código de la siguiente,
+  // en vez de reemplazarla por el loader de pantalla completa.
+  const setActiveTab = useCallback((tab) => {
+    startTransition(() => setActiveTabInmediato(tab));
+  }, []);
 
   // Al cargar la app, purgamos cualquier caché local heredado de firmas, escuchamos expiración y validamos el token vigente
   useEffect(() => {
@@ -91,20 +121,24 @@ function App() {
         <AuthForm onLoginSuccess={handleLoginSuccess} initialError={expiredNotice} />
       ) : esSuperAdmin ? (
         // 2. Entorno 100% Exclusivo del Super Administrador (Gobierno, Monitoreo y Auditoría)
-        <CoreControlShell
-          user={session.user}
-          onLogout={handleLogout}
-        />
+        <CargaDiferida pantallaCompleta>
+          <CoreControlShell
+            user={session.user}
+            onLogout={handleLogout}
+          />
+        </CargaDiferida>
       ) : esJefaVentas ? (
         // 3. Panel Exclusivo de la Jefa de Ventas (Dirección Comercial y Autorizaciones Firma 2)
-        <JefaVentasShell
-          user={session.user}
-          onLogout={handleLogout}
-          onUserUpdated={handleUserUpdated}
-        />
+        <CargaDiferida pantallaCompleta>
+          <JefaVentasShell
+            user={session.user}
+            onLogout={handleLogout}
+            onUserUpdated={handleUserUpdated}
+          />
+        </CargaDiferida>
       ) : (
         // 4. Entorno de Ejecutiva de Ventas (Comercial)
-        <>
+        <CargaDiferida pantallaCompleta resetKey={activeTab}>
           {activeTab === 'lista-general' ? (
             <ListaGeneralEjecutiva
               user={session.user}
@@ -154,6 +188,13 @@ function App() {
               activeTab={activeTab}
               setActiveTab={setActiveTab}
             />
+          ) : activeTab === 'formatos' ? (
+            <FormatosSheets
+              user={session.user}
+              onLogout={handleLogout}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+            />
           ) : (
             <ClientesEjecutiva
               user={session.user}
@@ -162,7 +203,7 @@ function App() {
               setActiveTab={setActiveTab}
             />
           )}
-        </>
+        </CargaDiferida>
       )}
     </div>
   );

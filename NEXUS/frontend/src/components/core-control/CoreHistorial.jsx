@@ -1,11 +1,12 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import SvgIcon from '@mui/material/SvgIcon';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import Alert from '@mui/material/Alert';
 import Tooltip from '@mui/material/Tooltip';
 import TextoRecortado from '../comun/TextoRecortado';
-import { getCoreAuditLogs } from '../../services/coreService';
+import BarraPaginacion from '../comun/BarraPaginacion';
+import CampoBusquedaServidor from '../comun/CampoBusquedaServidor';
 import {
   OPCIONES_PERIODO_BITACORA,
   PERIODO_BITACORA_DEFAULT,
@@ -18,13 +19,17 @@ import {
   etiquetaNivel,
   exportarBitacoraCsvUtf8,
   exportarBitacoraExcel,
-  filtrarBitacora,
   modulosDisponibles,
   normalizarNivel,
   normalizarSistemaOperativo,
-  paginarBitacora,
   rangoBitacoraInvertido,
 } from '../../services/auditExportService';
+import {
+  getAuditLogsPaginado,
+  obtenerBitacoraFiltradaCompleta,
+  rangoServidorBitacora,
+} from '../../services/auditQueryService';
+import { esCancelacion, usePaginacionServidor } from '../../services/paginacionService';
 
 /*
  * ISO/IEC 17025 e ISO/IEC 27001: la bitácora es inmutable (append-only).
@@ -83,150 +88,144 @@ function LockIcon(props) {
 
 const estiloInputFecha = { minWidth: 0, width: '140px' };
 
-const estiloBotonPagina = {
-  textTransform: 'none',
-  fontWeight: 600,
-  borderRadius: '8px',
-  borderColor: '#cbd5e1',
-  color: '#334155',
-  minWidth: '92px',
-};
-
 export default function CoreHistorial({ user }) {
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [errorExportacion, setErrorExportacion] = useState(null);
-  const [exportandoExcel, setExportandoExcel] = useState(false);
-  const [busqueda, setBusqueda] = useState('');
+  // 'EXCEL' | 'CSV' | null, y avance de la descarga completa para exportar
+  const [exportando, setExportando] = useState(null);
+  const [progresoExportacion, setProgresoExportacion] = useState(null);
+  // Criterio con debounce de 300 ms (lo entrega CampoBusquedaServidor; escribir no repinta 500 filas)
+  const [criterio, setCriterio] = useState('');
   const [filtroModulo, setFiltroModulo] = useState('TODOS');
   const [filtroNivel, setFiltroNivel] = useState('TODOS');
   const [periodo, setPeriodo] = useState(PERIODO_BITACORA_DEFAULT);
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
-  const [pageSize, setPageSize] = useState(TAMANO_PAGINA_BITACORA_DEFAULT);
-  const [currentPage, setCurrentPage] = useState(1);
   const scrollTablaRef = useRef(null);
+  const exportacionRef = useRef(null);
 
-  const cargarLogs = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await getCoreAuditLogs();
-      setLogs(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setError(err?.message || 'Error al conectar con la bitácora de auditoría');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    cargarLogs();
-  }, []);
+  // Si se sale de la pantalla a media exportación, se cancela la descarga de lotes
+  useEffect(() => () => exportacionRef.current?.abort(), []);
 
   const filtroPeriodo = useMemo(() => ({ periodo, desde, hasta }), [periodo, desde, hasta]);
 
-  const filtrados = useMemo(
-    () =>
-      filtrarBitacora(logs, {
-        ...filtroPeriodo,
-        busqueda,
-        modulo: filtroModulo,
-        nivel: filtroNivel,
-      }),
-    [logs, filtroPeriodo, busqueda, filtroModulo, filtroNivel]
+  // Filtros que viajan a PostgreSQL: búsqueda y periodo traducido a desde/hasta
+  const rangoServidor = rangoServidorBitacora(filtroPeriodo);
+  const filtrosServidor = useMemo(
+    () => ({
+      criterio,
+      modulo: filtroModulo,
+      nivel: filtroNivel,
+      desde: rangoServidor.desde,
+      hasta: rangoServidor.hasta,
+    }),
+    [criterio, filtroModulo, filtroNivel, rangoServidor.desde, rangoServidor.hasta]
   );
 
-  // Solo pantalla: Excel y CSV siguen exportando todos los `filtrados`.
-  const pagina = useMemo(
-    () => paginarBitacora(filtrados, currentPage, pageSize),
-    [filtrados, currentPage, pageSize]
-  );
+  // Página visible (25/50/100/500). Excel y CSV descargan TODOS los registros filtrados (F15).
+  const tabla = usePaginacionServidor({
+    filtros: filtrosServidor,
+    tamanoInicial: TAMANO_PAGINA_BITACORA_DEFAULT,
+    mensajeError: 'Error al conectar con la bitácora de auditoría',
+    cargar: ({ page, size, filtros, signal }) => getAuditLogsPaginado({ ...filtros, page, size, signal }),
+  });
 
-  const opcionesModulo = useMemo(() => modulosDisponibles(logs), [logs]);
+  const logs = tabla.items;
+  const loading = tabla.loading;
+  const error = tabla.error;
+  // Módulos conocidos + los vistos en la página; el seleccionado se conserva aunque la página venga vacía
+  const opcionesModulo = useMemo(() => {
+    const opciones = modulosDisponibles(logs);
+    if (filtroModulo === 'TODOS' || opciones.some((op) => op.value === filtroModulo)) return opciones;
+    return [...opciones, { value: filtroModulo, label: etiquetaModulo(filtroModulo) }];
+  }, [logs, filtroModulo]);
   const rangoTexto = describirRangoBitacora(filtroPeriodo);
   const rangoInvertido = rangoBitacoraInvertido(filtroPeriodo);
 
-  const irAPagina = (numero) => {
-    setCurrentPage(numero);
+  const subirTabla = () => {
     if (scrollTablaRef.current) scrollTablaRef.current.scrollTop = 0;
   };
 
-  // Cualquier cambio de filtro o de tamaño de página regresa a la página 1.
-  const cambiarBusqueda = (valor) => {
-    setBusqueda(valor);
-    irAPagina(1);
-  };
-
-  const cambiarModulo = (valor) => {
-    setFiltroModulo(valor);
-    irAPagina(1);
-  };
-
-  const cambiarNivel = (valor) => {
-    setFiltroNivel(valor);
-    irAPagina(1);
+  const irAPagina = (numero) => {
+    tabla.setPage(numero);
+    subirTabla();
   };
 
   const cambiarPageSize = (valor) => {
-    setPageSize(Number(valor) || TAMANO_PAGINA_BITACORA_DEFAULT);
-    irAPagina(1);
+    tabla.setSize(Number(valor) || TAMANO_PAGINA_BITACORA_DEFAULT);
+    subirTabla();
   };
 
+  // Un filtro nuevo regresa a la primera página (lo hace usePaginacionServidor).
   const cambiarPeriodo = (valor) => {
     setPeriodo(valor);
     if (valor !== 'PERSONALIZADO') {
       setDesde('');
       setHasta('');
     }
-    irAPagina(1);
+    subirTabla();
   };
 
   const cambiarDesde = (valor) => {
     setDesde(valor);
     setPeriodo('PERSONALIZADO');
-    irAPagina(1);
+    subirTabla();
   };
 
   const cambiarHasta = (valor) => {
     setHasta(valor);
     setPeriodo('PERSONALIZADO');
-    irAPagina(1);
+    subirTabla();
   };
 
-  const handleExportarExcel = async () => {
-    setErrorExportacion(null);
-    setExportandoExcel(true);
+  // Descarga en lotes de 500 todo lo filtrado (no solo la página visible).
+  const descargarFiltradosCompletos = async () => {
+    exportacionRef.current?.abort();
+    const controller = new AbortController();
+    exportacionRef.current = controller;
+    setProgresoExportacion({ descargados: 0, total: tabla.totalElements });
     try {
-      await exportarBitacoraExcel(filtrados, {
-        exportadoPor: describirUsuarioExportador(user),
-        rangoFechas: rangoTexto,
-        moduloFiltro: filtroModulo === 'TODOS' ? 'Todos los módulos' : etiquetaModulo(filtroModulo),
-        nivelFiltro: filtroNivel === 'TODOS' ? 'Todas las severidades' : etiquetaNivel(filtroNivel),
-        busqueda,
+      return await obtenerBitacoraFiltradaCompleta(filtrosServidor, {
+        signal: controller.signal,
+        onProgreso: (progreso) => setProgresoExportacion(progreso),
       });
+    } finally {
+      if (exportacionRef.current === controller) exportacionRef.current = null;
+    }
+  };
+
+  const exportar = async (formato) => {
+    setErrorExportacion(null);
+    setExportando(formato);
+    try {
+      const registros = await descargarFiltradosCompletos();
+      if (formato === 'EXCEL') {
+        await exportarBitacoraExcel(registros, {
+          exportadoPor: describirUsuarioExportador(user),
+          rangoFechas: rangoTexto,
+          moduloFiltro: filtroModulo === 'TODOS' ? 'Todos los módulos' : etiquetaModulo(filtroModulo),
+          nivelFiltro: filtroNivel === 'TODOS' ? 'Todas las severidades' : etiquetaNivel(filtroNivel),
+          busqueda: criterio,
+        });
+      } else {
+        exportarBitacoraCsvUtf8(registros);
+      }
     } catch (err) {
+      if (esCancelacion(err)) return;
+      const tipo = formato === 'EXCEL' ? 'el Excel' : 'el CSV';
       setErrorExportacion(
-        `No se pudo generar el Excel de auditoría: ${err?.message || 'error desconocido'}`
+        `No se pudo generar ${tipo} de auditoría: ${err?.message || 'error desconocido'}`
       );
     } finally {
-      setExportandoExcel(false);
+      setExportando(null);
+      setProgresoExportacion(null);
     }
   };
 
-  const handleExportarCsv = () => {
-    setErrorExportacion(null);
-    try {
-      exportarBitacoraCsvUtf8(filtrados);
-    } catch (err) {
-      setErrorExportacion(
-        `No se pudo generar el CSV de auditoría: ${err?.message || 'error desconocido'}`
-      );
-    }
-  };
+  const textoProgreso = progresoExportacion
+    ? `${progresoExportacion.descargados.toLocaleString('es-MX')} de ${progresoExportacion.total.toLocaleString('es-MX')}`
+    : '';
 
-  const sinRegistros = filtrados.length === 0;
+  const sinRegistros = !tabla.cargandoInicial && tabla.totalElements === 0;
 
   return (
     <div>
@@ -263,7 +262,7 @@ export default function CoreHistorial({ user }) {
             variant="text"
             size="small"
             startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}
-            onClick={cargarLogs}
+            onClick={tabla.recargar}
             disabled={loading}
             sx={{ textTransform: 'none', fontWeight: 600, borderRadius: '8px', color: '#475569' }}
           >
@@ -273,9 +272,11 @@ export default function CoreHistorial({ user }) {
           <Button
             variant="outlined"
             size="small"
-            startIcon={<DownloadIcon />}
-            onClick={handleExportarCsv}
-            disabled={sinRegistros || exportandoExcel}
+            startIcon={
+              exportando === 'CSV' ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon />
+            }
+            onClick={() => void exportar('CSV')}
+            disabled={sinRegistros || Boolean(exportando)}
             sx={{
               textTransform: 'none',
               fontWeight: 600,
@@ -284,17 +285,17 @@ export default function CoreHistorial({ user }) {
               color: '#334155',
             }}
           >
-            CSV (UTF-8)
+            {exportando === 'CSV' ? `Generando CSV... ${textoProgreso}` : 'CSV (UTF-8)'}
           </Button>
 
           <Button
             variant="contained"
             size="small"
             startIcon={
-              exportandoExcel ? <CircularProgress size={16} color="inherit" /> : <TableIcon />
+              exportando === 'EXCEL' ? <CircularProgress size={16} color="inherit" /> : <TableIcon />
             }
-            onClick={handleExportarExcel}
-            disabled={sinRegistros || exportandoExcel}
+            onClick={() => void exportar('EXCEL')}
+            disabled={sinRegistros || Boolean(exportando)}
             sx={{
               textTransform: 'none',
               fontWeight: 700,
@@ -303,7 +304,9 @@ export default function CoreHistorial({ user }) {
               '&:hover': { backgroundColor: '#075985' },
             }}
           >
-            {exportandoExcel ? 'Generando Excel...' : 'Exportar Excel (.xlsx)'}
+            {exportando === 'EXCEL'
+              ? `Generando Excel... ${textoProgreso}`
+              : 'Exportar Excel (.xlsx)'}
           </Button>
         </div>
       </header>
@@ -313,7 +316,7 @@ export default function CoreHistorial({ user }) {
           severity="error"
           sx={{ mb: 2, borderRadius: '8px' }}
           action={
-            <Button color="inherit" size="small" onClick={cargarLogs}>
+            <Button color="inherit" size="small" onClick={tabla.recargar}>
               Reintentar
             </Button>
           }
@@ -335,13 +338,14 @@ export default function CoreHistorial({ user }) {
       <div className="core-panel-card">
         <div className="core-panel-toolbar">
           <div className="core-toolbar-filters">
-            <input
-              type="text"
-              placeholder="Buscar usuario, acción, IP, equipo..."
-              title="Busca por usuario, acción, detalle, IP, dispositivo, sistema operativo o navegador"
-              value={busqueda}
-              onChange={(e) => cambiarBusqueda(e.target.value)}
-              className="core-search-input"
+            <CampoBusquedaServidor
+              onBuscar={(valor) => {
+                setCriterio(valor);
+                subirTabla();
+              }}
+              placeholder="Buscar usuario, acción, detalle o IP..."
+              title="Busca en el servidor por usuario, acción, detalle o IP de origen"
+              ariaLabel="Buscar en la bitácora"
             />
             <select
               value={periodo}
@@ -379,7 +383,10 @@ export default function CoreHistorial({ user }) {
             </label>
             <select
               value={filtroModulo}
-              onChange={(e) => cambiarModulo(e.target.value)}
+              onChange={(e) => {
+                setFiltroModulo(e.target.value);
+                subirTabla();
+              }}
               className="core-select-filter"
               aria-label="Módulo"
             >
@@ -392,7 +399,10 @@ export default function CoreHistorial({ user }) {
             </select>
             <select
               value={filtroNivel}
-              onChange={(e) => cambiarNivel(e.target.value)}
+              onChange={(e) => {
+                setFiltroNivel(e.target.value);
+                subirTabla();
+              }}
               className="core-select-filter"
               aria-label="Severidad"
             >
@@ -405,7 +415,9 @@ export default function CoreHistorial({ user }) {
             </select>
           </div>
           <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 600 }}>
-            {filtrados.length} registros encontrados
+            {tabla.cargandoInicial
+              ? 'Consultando...'
+              : `${tabla.totalElements.toLocaleString('es-MX')} registros encontrados`}
             <span style={{ fontWeight: 500, color: '#94a3b8' }}> · {rangoTexto}</span>
           </span>
         </div>
@@ -432,7 +444,7 @@ export default function CoreHistorial({ user }) {
               </tr>
             </thead>
             <tbody>
-              {loading && logs.length === 0 ? (
+              {tabla.cargandoInicial || (loading && logs.length === 0) ? (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                     <CircularProgress size={24} sx={{ mb: 1, display: 'block', mx: 'auto' }} />
@@ -442,13 +454,13 @@ export default function CoreHistorial({ user }) {
               ) : sinRegistros ? (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
-                    {logs.length > 0 && periodo !== 'TODO'
+                    {periodo !== 'TODO'
                       ? 'No hay registros de auditoría en este periodo con los filtros seleccionados. Prueba con "Todo el histórico".'
                       : 'No se encontraron registros de auditoría con los filtros seleccionados.'}
                   </td>
                 </tr>
               ) : (
-                pagina.elementos.map((log) => {
+                logs.map((log) => {
                   const rawId = String(log.id || '');
                   const nivel = normalizarNivel(log.nivel);
                   const deviceParts = [
@@ -534,54 +546,17 @@ export default function CoreHistorial({ user }) {
           </table>
         </div>
 
-        <div className="core-historial-paginacion">
-          <div className="core-historial-paginacion-info">
-            <label className="core-historial-paginacion-label">
-              Mostrar
-              <select
-                value={pageSize}
-                onChange={(e) => cambiarPageSize(e.target.value)}
-                className="core-select-filter"
-                aria-label="Registros por página"
-              >
-                {TAMANOS_PAGINA_BITACORA.map((tamano) => (
-                  <option key={tamano} value={tamano}>
-                    {tamano}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span>
-              {pagina.total === 0
-                ? 'Sin eventos para mostrar'
-                : `Mostrando ${pagina.inicio}–${pagina.fin} de ${pagina.total} eventos`}
-            </span>
-          </div>
-
-          <div className="core-historial-paginacion-nav">
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={() => irAPagina(pagina.paginaActual - 1)}
-              disabled={pagina.paginaActual <= 1}
-              sx={estiloBotonPagina}
-            >
-              Anterior
-            </Button>
-            <span className="core-historial-paginacion-pagina">
-              Página {pagina.paginaActual} de {pagina.totalPaginas}
-            </span>
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={() => irAPagina(pagina.paginaActual + 1)}
-              disabled={pagina.paginaActual >= pagina.totalPaginas}
-              sx={estiloBotonPagina}
-            >
-              Siguiente
-            </Button>
-          </div>
-        </div>
+        <BarraPaginacion
+          page={tabla.page}
+          size={tabla.size}
+          totalElements={tabla.totalElements}
+          totalPages={tabla.totalPages}
+          onPageChange={irAPagina}
+          onSizeChange={cambiarPageSize}
+          tamanos={TAMANOS_PAGINA_BITACORA}
+          loading={loading}
+          sustantivo="eventos"
+        />
       </div>
     </div>
   );

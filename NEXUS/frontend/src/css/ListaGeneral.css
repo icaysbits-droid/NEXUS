@@ -139,6 +139,11 @@
   color: #d97706;
 }
 
+.kpi-icon-violet {
+  background-color: #f5f3ff;
+  color: #7c3aed;
+}
+
 .kpi-content {
   display: flex;
   align-items: baseline;

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import SvgIcon from '@mui/material/SvgIcon';
@@ -8,10 +8,23 @@ import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/material/Alert';
 import EjecutivaNav from './EjecutivaNav';
 import ClienteDrawer from './ClienteDrawer';
+import BarraPaginacion from '../comun/BarraPaginacion';
+import CampoBusquedaServidor from '../comun/CampoBusquedaServidor';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
-import { useClientes } from '../../hooks/useClientes';
-import { extraerDatosCsf } from '../../services/clientService';
+import {
+  createCliente,
+  deleteCliente,
+  extraerDatosCsf,
+  updateCliente,
+} from '../../services/clientService';
+import {
+  buscarClientesPaginado,
+  getClientesKpis,
+  KPIS_CLIENTES_VACIOS,
+  OPCIONES_ESTATUS_CLIENTE,
+} from '../../services/clientesPaginadoService';
+import { useConsultaServidor, usePaginacionServidor } from '../../services/paginacionService';
 import {
   clienteAFormulario,
   esRolConAccesoGlobal,
@@ -65,6 +78,39 @@ function DeleteIcon(props) {
   );
 }
 
+// Iconos Material de las tarjetas KPI
+function GroupIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+    </SvgIcon>
+  );
+}
+
+function CheckCircleIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
+    </SvgIcon>
+  );
+}
+
+function ScheduleIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" />
+    </SvgIcon>
+  );
+}
+
+function StarIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 18 }}>
+      <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+    </SvgIcon>
+  );
+}
+
 // Icono Material: Alerta / Peligro para Modal de Eliminación
 function WarningAlertIcon(props) {
   return (
@@ -96,8 +142,48 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
 
   const puedeCambiarRfc = esRolConAccesoGlobal(user?.rol || user?.role);
 
-  // Conexión con el Hook del Backend
-  const { clientes, loading, error, createCliente, updateCliente, deleteCliente, loadClientes } = useClientes();
+  // Búsqueda y filtro en PostgreSQL (clave, razón social, RFC o CURP) con debounce de 300 ms
+  // `criterio` llega ya con debounce desde CampoBusquedaServidor (escribir no repinta la tabla)
+  const [criterio, setCriterio] = useState('');
+  const [filtroEstatus, setFiltroEstatus] = useState('TODOS');
+  const filtros = useMemo(() => ({ criterio, estatus: filtroEstatus }), [criterio, filtroEstatus]);
+
+  // Cartera paginada en el servidor (25/50/100 por página)
+  const tabla = usePaginacionServidor({
+    filtros,
+    mensajeError: 'No se pudieron cargar los clientes.',
+    cargar: ({ page, size, filtros: f, signal }) =>
+      buscarClientesPaginado({ ...f, page, size, signal }),
+  });
+
+  // KPIs calculados con GROUP BY en PostgreSQL (toda la cartera, no solo la página)
+  const consultaKpis = useConsultaServidor(
+    getClientesKpis,
+    'kpis-clientes',
+    'No se pudieron cargar los indicadores de clientes.',
+  );
+  const kpis = consultaKpis.data ?? KPIS_CLIENTES_VACIOS;
+
+  // Respuesta del servidor tras una edición en celda: se muestra al instante hasta que llega la página recargada
+  const [actualizados, setActualizados] = useState({});
+  const [itemsBase, setItemsBase] = useState(tabla.items);
+  if (itemsBase !== tabla.items) {
+    setItemsBase(tabla.items);
+    setActualizados({});
+  }
+  const clientes = useMemo(
+    () => tabla.items.map((c) => actualizados[c.id] ?? c),
+    [tabla.items, actualizados],
+  );
+
+  const { recargar: recargarTabla } = tabla;
+  const { recargar: recargarKpis } = consultaKpis;
+  const recargarCartera = useCallback(() => {
+    recargarTabla();
+    recargarKpis();
+  }, [recargarTabla, recargarKpis]);
+
+  const hayFiltros = Boolean(criterio) || filtroEstatus !== 'TODOS';
 
   const abrirAlta = () => {
     setEdicionCsf(null);
@@ -169,6 +255,7 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
     if (edicionCsf) {
       const { cliente } = edicionCsf;
       await updateCliente(cliente.id, { ...cliente, ...datos });
+      recargarCartera();
       const clave = cliente.claveCliente ? ` ${cliente.claveCliente}` : '';
       setAviso({
         severity: 'success',
@@ -177,6 +264,7 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
       return;
     }
     await createCliente(datos);
+    recargarCartera();
   };
 
   // Helper para leer propiedades tanto en camelCase (Spring Boot) como en snake_case
@@ -242,7 +330,11 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
     };
 
     try {
-      await updateCliente(id, payload);
+      const actualizado = await updateCliente(id, payload);
+      if (actualizado?.id != null) {
+        setActualizados((prev) => ({ ...prev, [id]: actualizado }));
+      }
+      recargarCartera();
     } catch (err) {
       console.error('Error al actualizar cliente:', err);
       alert('Error al guardar cambio: ' + (err.message || 'Error en el servidor'));
@@ -349,7 +441,96 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
           </div>
         </header>
 
+        {/* KPIs de la cartera (GROUP BY en PostgreSQL) */}
+        <div className="kpis-grid clientes-kpis" aria-label="Indicadores de la cartera de clientes">
+          <div className="kpi-card">
+            <div className="kpi-icon-wrap kpi-icon-blue">
+              <GroupIcon />
+            </div>
+            <div className="kpi-content">
+              <span className="kpi-label">Clientes:</span>
+              <span className="kpi-value">{kpis.total.toLocaleString('es-MX')}</span>
+              <span className="kpi-extra">en cartera</span>
+            </div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-icon-wrap kpi-icon-green">
+              <CheckCircleIcon />
+            </div>
+            <div className="kpi-content">
+              <span className="kpi-label">Activos:</span>
+              <span className="kpi-value">{kpis.activos.toLocaleString('es-MX')}</span>
+            </div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-icon-wrap kpi-icon-amber">
+              <ScheduleIcon />
+            </div>
+            <div className="kpi-content">
+              <span className="kpi-label">En seguimiento:</span>
+              <span className="kpi-value">{kpis.seguimiento.toLocaleString('es-MX')}</span>
+            </div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-icon-wrap kpi-icon-violet">
+              <StarIcon />
+            </div>
+            <div className="kpi-content">
+              <span className="kpi-label">Únicos:</span>
+              <span className="kpi-value">{kpis.unicos.toLocaleString('es-MX')}</span>
+            </div>
+          </div>
+        </div>
+
         {/* ================= TABLA DE EXPEDIENTE FISCAL COMPLETO ================= */}
+        <div className="core-panel-card clientes-panel">
+          <div className="core-panel-toolbar">
+            <div className="core-toolbar-filters">
+              <CampoBusquedaServidor
+                onBuscar={setCriterio}
+                placeholder="Buscar por clave, razón social, RFC o CURP..."
+                ariaLabel="Buscar clientes"
+                style={{ minWidth: '320px' }}
+              />
+              <select
+                value={filtroEstatus}
+                onChange={(e) => setFiltroEstatus(e.target.value)}
+                className="core-select-filter"
+                aria-label="Filtrar por estatus"
+              >
+                {OPCIONES_ESTATUS_CLIENTE.map((op) => (
+                  <option key={op.value} value={op.value}>
+                    {op.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              {tabla.error && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  onClick={recargarCartera}
+                  sx={{ textTransform: 'none', fontSize: '11.5px' }}
+                >
+                  Reintentar
+                </Button>
+              )}
+              <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 600 }}>
+                {tabla.cargandoInicial
+                  ? 'Cargando clientes...'
+                  : `${tabla.totalElements.toLocaleString('es-MX')} ${hayFiltros ? 'coincidencias' : 'clientes registrados'}`}
+              </span>
+            </div>
+          </div>
+
+          {(tabla.error || consultaKpis.error) && (
+            <div style={{ padding: '10px 14px', backgroundColor: '#fef2f2', color: '#b91c1c', fontSize: '12.5px', borderBottom: '1px solid #fecaca' }}>
+              {tabla.error || consultaKpis.error}
+            </div>
+          )}
+
         <div className="clientes-tabla-scroll">
             <table>
               <colgroup>
@@ -397,7 +578,7 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
                 </tr>
               </thead>
               <tbody>
-                {loading ? (
+                {tabla.cargandoInicial || (tabla.loading && clientes.length === 0) ? (
                   <tr>
                     <td colSpan={19} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                       Cargando catálogo de clientes desde el servidor...
@@ -406,7 +587,9 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
                 ) : clientes.length === 0 ? (
                   <tr>
                     <td colSpan={19} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
-                      No hay clientes registrados . Pulsa "Nuevo cliente" para dar de alta el primero.
+                      {hayFiltros
+                        ? 'No hay clientes que coincidan con la búsqueda o el estatus seleccionado.'
+                        : 'No hay clientes registrados. Pulsa "Nuevo cliente" para dar de alta el primero.'}
                     </td>
                   </tr>
                 ) : (
@@ -486,6 +669,18 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
             </table>
           </div>
 
+          <BarraPaginacion
+            page={tabla.page}
+            size={tabla.size}
+            totalElements={tabla.totalElements}
+            totalPages={tabla.totalPages}
+            onPageChange={tabla.setPage}
+            onSizeChange={tabla.setSize}
+            loading={tabla.loading}
+            sustantivo="clientes"
+          />
+        </div>
+
         {/* Modal de Confirmación para Eliminar Cliente */}
         {clienteAEliminar && (
           <div
@@ -547,6 +742,7 @@ export default function ClientesEjecutiva({ user, onLogout, activeTab = 'cliente
                       setEliminando(true);
                       await deleteCliente(clienteAEliminar.id);
                       setClienteAEliminar(null);
+                      recargarCartera();
                     } catch (err) {
                       console.error('Error al eliminar cliente:', err);
                       alert('No se pudo eliminar el cliente: ' + (err.message || 'Error en el servidor'));

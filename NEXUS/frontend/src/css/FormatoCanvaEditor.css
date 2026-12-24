@@ -1,0 +1,790 @@
+/* ==========================================================================
+   Diseñador Visual de Formatos — FormatoCanvaEditor.jsx / FormatoDisenoHoja.jsx
+   .fd-hoja* y .fd-bloque* también se usan al generar el PDF (capa invisible),
+   así que no dependen de estilos del editor.
+   ========================================================================== */
+
+/* --- Contenedor dentro de Formatos (FormatosSheets.jsx) --- */
+.formatos-disenador {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.formatos-disenador[hidden] {
+  display: none;
+}
+
+.formatos-vista-toggle {
+  margin-left: 12px;
+}
+
+/* --- Estudio --- */
+.fd-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fd-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.fd-barra-grupo,
+.fd-barra-acciones {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fd-selector-plantilla {
+  min-width: 260px;
+}
+
+.fd-badge-rev {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background-color: #f8fafc;
+  color: #0f2a4a;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  min-height: 24px;
+  box-sizing: border-box;
+}
+
+.fd-estatus {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.fd-estatus--BORRADOR {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+
+.fd-estatus--APROBADO {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.fd-estatus--RECHAZADO {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+
+.fd-cambios-sin-guardar {
+  font-size: 12px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.fd-alerta {
+  flex-shrink: 0;
+}
+
+.fd-estudio {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 300px;
+  gap: 10px;
+}
+
+@media (max-width: 1360px) {
+  .fd-estudio {
+    grid-template-columns: 190px minmax(0, 1fr) 270px;
+  }
+}
+
+.fd-panel {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+
+.fd-panel-titulo {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0f2a4a;
+}
+
+.fd-panel-ayuda {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.fd-paleta {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.fd-variables {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fd-variable.MuiChip-root {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11px;
+  border-color: #93c5fd;
+  color: #075985;
+  background-color: #f0f9ff;
+}
+
+.fd-aviso-variable {
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+}
+
+/* --- Lienzo --- */
+.fd-lienzo-columna {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fd-vista-datos {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.fd-vista-selector {
+  flex: 0 1 380px;
+  min-width: 260px;
+}
+
+.fd-vista-origen {
+  font-size: 12px;
+  color: #475569;
+}
+
+.fd-lienzo {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 36px 28px;
+  background-color: #e2e8f0;
+  border-radius: 12px;
+}
+
+/* Zoom del lienzo: el marco ocupa el tamaño ya escalado para que el desplazamiento sea correcto */
+.fd-zoom {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.fd-zoom-selector {
+  width: 240px;
+}
+
+.fd-zoom-marco {
+  margin: 0 auto;
+}
+
+.fd-zoom-escala {
+  transform-origin: top left;
+}
+
+.fd-lienzo-cargando {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(226, 232, 240, 0.7);
+}
+
+.fd-lienzo-vacio {
+  position: absolute;
+  top: 140px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 360px;
+  padding: 12px 16px;
+  border: 1px dashed #94a3b8;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  color: #475569;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Bloque en edición: selección, barra de acciones y guía de arrastre */
+.fd-envoltura {
+  position: relative;
+  cursor: pointer;
+  outline: 1px dashed transparent;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.fd-envoltura:hover {
+  outline-color: #93c5fd;
+}
+
+.fd-envoltura--seleccionado,
+.fd-envoltura--seleccionado:hover {
+  outline: 2px solid #0284c7;
+}
+
+.fd-envoltura--arrastrando {
+  opacity: 0.45;
+}
+
+.fd-envoltura--soltar-antes::before,
+.fd-envoltura--soltar-despues::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background-color: #0284c7;
+  z-index: 2;
+}
+
+.fd-envoltura--soltar-antes::before {
+  top: -5px;
+}
+
+.fd-envoltura--soltar-despues::after {
+  bottom: -5px;
+}
+
+.fd-bloque-barra {
+  position: absolute;
+  top: -32px;
+  right: -2px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 6px;
+  border-radius: 6px;
+  background-color: #0f2a4a;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+  cursor: default;
+  font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+}
+
+.fd-bloque-barra .MuiIconButton-root {
+  padding: 3px;
+  color: #ffffff;
+}
+
+.fd-bloque-barra .MuiIconButton-root.Mui-disabled {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.fd-bloque-barra-nombre {
+  padding: 0 6px 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* --- Panel de propiedades --- */
+.fd-props {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fd-props-subtitulo {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #475569;
+}
+
+.fd-props-separador {
+  margin: 16px 0 12px;
+  border-top: 2px solid #e2e8f0;
+}
+
+.fd-props-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.fd-campo-color {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fd-campo-color-etiqueta {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.fd-campo-color .fd-campo-color-etiqueta {
+  margin-bottom: 0;
+}
+
+.fd-campo-color-fila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fd-campo-color-fila input[type='color'] {
+  width: 36px;
+  height: 28px;
+  padding: 0 2px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background-color: #ffffff;
+  cursor: pointer;
+}
+
+.fd-campo-color-valor {
+  flex: 1 1 auto;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12px;
+  color: #334155;
+}
+
+/* --- Diálogos e historial --- */
+.fd-dialogo-texto {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: #334155;
+}
+
+.fd-historial {
+  width: 420px;
+  max-width: 100vw;
+  padding: 18px 16px;
+  box-sizing: border-box;
+}
+
+.fd-historial-cabecera {
+  margin-bottom: 14px;
+}
+
+.fd-historial-cabecera h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #082548;
+}
+
+.fd-historial-plantilla {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.fd-historial-cargando {
+  display: flex;
+  justify-content: center;
+  padding: 32px 0;
+}
+
+.fd-rev-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fd-rev {
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background-color: #ffffff;
+}
+
+.fd-rev--vigente {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 1px #0284c7 inset;
+}
+
+.fd-rev-cabecera {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #0f2a4a;
+}
+
+.fd-rev-vigente {
+  font-size: 11px;
+  font-weight: 800;
+  color: #0284c7;
+}
+
+.fd-rev-motivo {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #334155;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fd-rev-datos {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.fd-rev-datos dt {
+  font-weight: 700;
+  color: #475569;
+}
+
+.fd-rev-datos dd {
+  margin: 0;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.fd-rev-acciones {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fd-rev-aviso {
+  margin: 10px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+}
+
+/* ==========================================================================
+   Hoja y bloques (pantalla y PDF)
+   ========================================================================== */
+.fd-hoja {
+  position: relative;
+  box-sizing: border-box;
+  margin: 0 auto;
+  background-color: #ffffff;
+  line-height: 1.4;
+  cursor: default;
+}
+
+.fd-hoja--edicion,
+.fd-hoja--vista {
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.12),
+    0 14px 36px rgba(15, 23, 42, 0.18);
+}
+
+.fd-hoja-contenido {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fd-bloque {
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.fd-salto-pagina {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed #f59e0b;
+  pointer-events: none;
+}
+
+.fd-salto-pagina span {
+  position: absolute;
+  top: -19px;
+  right: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: #fffbeb;
+  color: #b45309;
+  font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.fd-seccion-titulo {
+  margin-bottom: 6px;
+  padding-bottom: 2px;
+  border-bottom: 2px solid;
+  font-size: 1.05em;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.fd-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: inherit;
+}
+
+.fd-tabla th,
+.fd-tabla td {
+  padding: 3px 6px;
+  border: 1px solid #94a3b8;
+  text-align: left;
+  vertical-align: top;
+}
+
+.fd-tabla th {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.fd-celda-etiqueta {
+  background-color: #f1f5f9;
+  font-weight: 700;
+}
+
+.fd-tabla td.fd-celda-monto {
+  text-align: right;
+}
+
+.fd-tabla td.fd-celda-centro {
+  text-align: center;
+}
+
+/* Encabezado */
+.fd-encabezado {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 3px solid;
+}
+
+.fd-encabezado-marca {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fd-encabezado-logo {
+  display: block;
+  height: 50px;
+  width: auto;
+  max-width: 98px;
+}
+
+.fd-encabezado-titulo {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.fd-encabezado-sgc {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.fd-encabezado-sello {
+  display: block;
+  height: 36px;
+  width: auto;
+  max-width: 150px;
+}
+
+.fd-tabla.fd-tabla-sgc {
+  width: auto;
+  min-width: 200px;
+}
+
+/* Datos del cliente */
+.fd-campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 18px;
+}
+
+.fd-campo {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  text-align: left;
+}
+
+.fd-campo-etiqueta {
+  flex: 0 0 auto;
+  font-weight: 700;
+  color: #334155;
+}
+
+.fd-campo-valor {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 1.3em;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+/* Tabla de partidas */
+.fd-tabla-partidas td {
+  height: 1.5em;
+}
+
+/* Totales */
+.fd-totales {
+  display: flex;
+}
+
+.fd-tabla.fd-tabla-totales {
+  width: 45%;
+  min-width: 220px;
+}
+
+.fd-total-final td {
+  font-weight: 800;
+}
+
+.fd-total-final .fd-celda-etiqueta {
+  background-color: transparent;
+  color: inherit;
+}
+
+/* Texto libre y notas */
+.fd-texto-titulo {
+  margin-bottom: 4px;
+  font-size: 1.1em;
+  font-weight: 800;
+}
+
+.fd-texto {
+  white-space: pre-wrap;
+}
+
+.fd-texto-notas {
+  min-height: 3em;
+}
+
+/* Notas de la cotización (vista previa y PDF), debajo del texto del bloque Notas */
+.fd-notas-lista {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.fd-notas-lista li + li {
+  margin-top: 2px;
+}
+
+.fd-vacio {
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* Firmas (línea, nombre en la vista previa y rol: nunca imagen de firma) */
+.fd-firmas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.fd-firma {
+  flex: 0 1 180px;
+  text-align: center;
+}
+
+.fd-firma-espacio {
+  height: 40px;
+}
+
+.fd-firma-linea {
+  border-top: 1.5px solid;
+}
+
+.fd-firma-nombre {
+  margin-top: 4px;
+}
+
+.fd-firma-rol {
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+/* Separador */
+.fd-separador {
+  width: 100%;
+}
+
+/* --- Capa invisible para generar el PDF --- */
+.fd-pdf-capa {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.fd-pdf-captura {
+  position: absolute;
+  top: 0;
+  left: 0;
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Alert from '@mui/material/Alert';
+import Autocomplete from '@mui/material/Autocomplete';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
@@ -11,10 +12,18 @@ import MenuItem from '@mui/material/MenuItem';
 import Snackbar from '@mui/material/Snackbar';
 import SvgIcon from '@mui/material/SvgIcon';
 import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import EjecutivaNav from './EjecutivaNav';
 import CotizacionDrawer from './CotizacionDrawer';
+import CrmCalendarioPanel from './CrmCalendarioPanel';
+import GoogleCalendarConexion from './GoogleCalendarConexion';
+import { gmailService } from '../../services/gmailService';
 import TextoRecortado from '../comun/TextoRecortado';
+import BarraPaginacion from '../comun/BarraPaginacion';
+import CampoBusquedaServidor from '../comun/CampoBusquedaServidor';
+import AutocompleteClienteServidor from '../comun/AutocompleteClienteServidor';
 import crmService, {
   calcularFechaVencimientoEstimada,
   describirVencimiento,
@@ -23,12 +32,42 @@ import crmService, {
   HORA_VENCIMIENTO_DEFAULT,
   limpiarNombreServicio,
   normalizarHoraVencimiento,
+  paginaDesdeListadoSeguimientos,
 } from '../../services/crmService';
+import { useConsultaServidor, usePaginacionServidor } from '../../services/paginacionService';
 import {
   formatearFecha,
   formatearFechaHora,
   obtenerFechaHoyIsoLocal,
 } from '../../services/fechaService';
+import {
+  aFechaIsoLocal,
+  filtrarRecordatoriosPorCliente,
+  filtrarSeguimientosPorCliente,
+  mesDeFechaCalendario,
+  rangoCuadriculaMes,
+} from '../../services/crmCalendarioService';
+import recordatoriosService, {
+  componerAvisoMinutos,
+  crearFormRecordatorio,
+  describirAvisoRecordatorio,
+  formDesdeRecordatorio,
+  LARGO_MAXIMO_TITULO_RECORDATORIO,
+  OPCIONES_UNIDAD_AVISO,
+  payloadDesdeFormRecordatorio,
+  validarFormRecordatorio,
+} from '../../services/recordatoriosService';
+import {
+  claveOpcionCatalogo,
+  etiquetaModeloCatalogo,
+  filtrarModelosCatalogo,
+  mismaOpcionCatalogo,
+  SLOT_PROPS_AUTOCOMPLETE_CATALOGO,
+  TEXTO_SIN_MODELOS,
+} from '../../services/catalogoBusquedaService';
+import {
+  OpcionModeloCatalogo,
+} from '../comun/OpcionCatalogoAutocomplete';
 import {
   createCotizacion,
   getSiguienteFolioCotizacion,
@@ -36,7 +75,6 @@ import {
 import { createCliente } from '../../services/clientService';
 import { supervisionService } from '../../services/supervisionService';
 import { guardarMetaVEF04 } from '../../utils/cotizacionVef04';
-import { useClientes } from '../../hooks/useClientes';
 import { useModelCot } from '../../hooks/useModelCot';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
@@ -65,6 +103,14 @@ function RenovarIcon(props) {
   return (
     <SvgIcon {...props} sx={{ fontSize: 17 }}>
       <path d="M12 6v3l4-4-4-4v3c-4.42 0-8 3.58-8 8 0 1.57.46 3.03 1.24 4.26L6.7 14.8c-.45-.83-.7-1.79-.7-2.8 0-3.31 2.69-6 6-6zm6.76 1.74L17.3 9.2c.44.84.7 1.79.7 2.8 0 3.31-2.69 6-6 6v-3l-4 4 4 4v-3c4.42 0 8-3.58 8-8 0-1.57-.46-3.03-1.24-4.26z" />
+    </SvgIcon>
+  );
+}
+
+function CalendarioIcon(props) {
+  return (
+    <SvgIcon {...props} sx={{ fontSize: 16 }}>
+      <path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z" />
     </SvgIcon>
   );
 }
@@ -150,6 +196,8 @@ const formatNombre = (u) => {
 
 const crearFormInicial = () => ({
   clienteId: '',
+  // Objeto del cliente elegido (la búsqueda es en el servidor; no hay lista completa en memoria)
+  cliente: null,
   ejecutivaId: '',
   modeloId: '',
   nombreServicio: '',
@@ -158,6 +206,8 @@ const crearFormInicial = () => ({
   periodicidad: 'ANUAL',
   diasPeriodicidad: 365,
   fechaUltimoServicio: obtenerFechaHoyIsoLocal(),
+  // '' = se calcula con la periodicidad; 'YYYY-MM-DD' = fecha fijada (p. ej. al elegir un día del calendario)
+  fechaVencimientoManual: '',
   horaVencimiento: HORA_VENCIMIENTO_DEFAULT,
   diasAnticipacion: 30,
   notasComerciales: '',
@@ -186,10 +236,8 @@ export default function SeguimientoCrm({
   // Días Restantes, Estatus, [Ejecutiva], Acciones
   const totalColumnas = esJefaOAdmin ? 10 : 9;
 
-  const { clientes = [] } = useClientes();
   const { modelCoti: catalogoModelos = [], loading: loadingModelos } = useModelCot();
 
-  const [seguimientos, setSeguimientos] = useState([]);
   // Reloj de la tabla: refresca cada minuto "Vence hoy · faltan …" y el paso a "Venció hoy"
   const [ahora, setAhora] = useState(() => new Date());
 
@@ -208,12 +256,31 @@ export default function SeguimientoCrm({
   });
   const [ejecutivas, setEjecutivas] = useState([]);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [evaluandoAlertas, setEvaluandoAlertas] = useState(false);
 
+  // Vista: 'TABLA' | 'CALENDARIO' (comparten filtros y tarjetas KPI)
+  const [vista, setVista] = useState('TABLA');
+  // Calendario: null = Instancia 1 (todos los clientes); { id, claveCliente, razonSocial, rfc } =
+  // Instancia 2 (solo las fechas de ese cliente). La Vista Tabla no se ve afectada.
+  const [clienteCalendario, setClienteCalendario] = useState(null);
+  // Cambia solo al cambiar el día (el reloj marca cada minuto)
+  const fechaHoyIso = useMemo(() => aFechaIsoLocal(ahora), [ahora]);
+  // Mes visible del calendario ({ anio, mes }); se controla aquí para pedir los recordatorios de ese rango.
+  // Abre en el mes actual; el atajo "Ver calendario" de la tabla lo mueve al mes del vencimiento.
+  const [mesCalendario, setMesCalendario] = useState(() => mesDeFechaCalendario(fechaHoyIso));
+
+  // Recordatorios: formulario (alta/edición) y confirmación para eliminar
+  const [openRecordatorio, setOpenRecordatorio] = useState(false);
+  const [recordatorioEditandoId, setRecordatorioEditandoId] = useState(null);
+  const [formRecordatorio, setFormRecordatorio] = useState(() => crearFormRecordatorio(fechaHoyIso));
+  const [guardandoRecordatorio, setGuardandoRecordatorio] = useState(false);
+  const [errorRecordatorio, setErrorRecordatorio] = useState(null);
+  const [recordatorioAEliminar, setRecordatorioAEliminar] = useState(null);
+  const [eliminandoRecordatorio, setEliminandoRecordatorio] = useState(false);
+
   // Filtros
-  const [search, setSearch] = useState('');
+  // Criterio con debounce de 300 ms (lo entrega CampoBusquedaServidor; escribir no repinta la tabla)
+  const [criterioBusqueda, setCriterioBusqueda] = useState('');
   const [filtroEstatus, setFiltroEstatus] = useState('TODOS');
   const [filtroMatriz, setFiltroMatriz] = useState('TODAS');
 
@@ -233,6 +300,9 @@ export default function SeguimientoCrm({
     resultado: 'CONTACTADO',
     comentario: '',
     proximaFechaContacto: '',
+    enviarCorreo: false,
+    correoDestino: '',
+    correoAsunto: '',
   });
   const [guardandoInteraccion, setGuardandoInteraccion] = useState(false);
   const [errorInteraccion, setErrorInteraccion] = useState(null);
@@ -253,28 +323,75 @@ export default function SeguimientoCrm({
     message: '',
   });
 
-  const cargarSeguimientos = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await crmService.listarSeguimientos({
-        estatus: filtroEstatus,
-        matriz: filtroMatriz,
-      });
-      setSeguimientos(Array.isArray(data?.seguimientos) ? data.seguimientos : []);
-      if (data?.kpis) {
-        setKpis(data.kpis);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cargar el módulo de Seguimiento de Monitoreo.');
-    } finally {
-      setLoading(false);
-    }
-  }, [filtroEstatus, filtroMatriz]);
+  // Búsqueda en PostgreSQL (cliente, clave, RFC, servicio, norma, modelo, ejecutiva)
+  const filtrosServidor = useMemo(
+    () => ({ criterio: criterioBusqueda, estatus: filtroEstatus, matriz: filtroMatriz }),
+    [criterioBusqueda, filtroEstatus, filtroMatriz],
+  );
 
-  useEffect(() => {
-    void cargarSeguimientos();
-  }, [cargarSeguimientos]);
+  // Los KPIs (GROUP BY en PostgreSQL) llegan en cada respuesta y son de toda la cartera
+  const actualizarKpis = useCallback((data) => {
+    if (data?.kpis) setKpis(data.kpis);
+  }, []);
+
+  // Vista Tabla: una página por consulta (page/size en el servidor)
+  const tabla = usePaginacionServidor({
+    habilitado: vista === 'TABLA',
+    filtros: filtrosServidor,
+    mensajeError: 'No se pudo cargar el módulo de Seguimiento de Monitoreo.',
+    cargar: async ({ page, size, filtros, signal }) => {
+      const data = await crmService.listarSeguimientos({ ...filtros, page, size, signal });
+      actualizarKpis(data);
+      return paginaDesdeListadoSeguimientos(data, page, size);
+    },
+  });
+
+  // Vista Calendario: todos los seguimientos del filtro (sin page/size) para no perder eventos del mes
+  const calendario = useConsultaServidor(
+    async (signal) => {
+      const data = await crmService.listarSeguimientos({ ...filtrosServidor, signal });
+      actualizarKpis(data);
+      return data.seguimientos;
+    },
+    JSON.stringify(filtrosServidor),
+    'No se pudo cargar el calendario de Seguimiento de Monitoreo.',
+    vista === 'CALENDARIO',
+  );
+
+  const loading = vista === 'TABLA' ? tabla.loading : calendario.loading;
+  const error = vista === 'TABLA' ? tabla.error : calendario.error;
+  // Seguimientos del calendario: los del filtro (búsqueda, estatus, matriz) y, si hay cliente, solo los suyos
+  const seguimientosCalendario = useMemo(
+    () => filtrarSeguimientosPorCliente(calendario.data ?? [], clienteCalendario),
+    [calendario.data, clienteCalendario],
+  );
+
+  // Recordatorios de los 42 días visibles del calendario (solo se piden con la vista Calendario)
+  const rangoCalendario = useMemo(
+    () => rangoCuadriculaMes(mesCalendario.anio, mesCalendario.mes),
+    [mesCalendario],
+  );
+  const consultaRecordatorios = useConsultaServidor(
+    (signal) => recordatoriosService.listar({ ...rangoCalendario, signal }),
+    `${rangoCalendario.desde}|${rangoCalendario.hasta}`,
+    'No se pudieron cargar los recordatorios.',
+    vista === 'CALENDARIO',
+  );
+  // Si hay cliente elegido, solo sus recordatorios
+  const recordatoriosCalendario = useMemo(
+    () => filtrarRecordatoriosPorCliente(consultaRecordatorios.data ?? [], clienteCalendario),
+    [consultaRecordatorios.data, clienteCalendario],
+  );
+
+  // Tras crear, editar, contactar, renovar o re-cotizar se refrescan página, calendario y KPIs
+  const { recargar: recargarTabla } = tabla;
+  const { recargar: recargarCalendario } = calendario;
+  const { recargar: recargarRecordatorios } = consultaRecordatorios;
+  const cargarSeguimientos = useCallback(() => {
+    recargarTabla();
+    recargarCalendario();
+    recargarRecordatorios();
+  }, [recargarTabla, recargarCalendario, recargarRecordatorios]);
 
   useEffect(() => {
     if (!esJefaOAdmin) return;
@@ -284,27 +401,6 @@ export default function SeguimientoCrm({
       .catch(() => {});
   }, [esJefaOAdmin]);
 
-  const itemsFiltrados = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return seguimientos;
-    return seguimientos.filter((s) => {
-      const clienteNom = (s.cliente?.razonSocial || '').toLowerCase();
-      const clienteClave = (s.cliente?.claveCliente || '').toLowerCase();
-      const clienteRfc = (s.cliente?.rfc || '').toLowerCase();
-      const servicio = (s.nombreServicio || '').toLowerCase();
-      const norma = (s.norma || '').toLowerCase();
-      const ejecutivaNom = formatNombre(s.ejecutiva).toLowerCase();
-      return (
-        clienteNom.includes(q) ||
-        clienteClave.includes(q) ||
-        clienteRfc.includes(q) ||
-        servicio.includes(q) ||
-        norma.includes(q) ||
-        ejecutivaNom.includes(q)
-      );
-    });
-  }, [seguimientos, search]);
-
   const fechaVencimientoPreview = useMemo(
     () =>
       calcularFechaVencimientoEstimada(
@@ -313,6 +409,22 @@ export default function SeguimientoCrm({
         formSeg.diasPeriodicidad,
       ),
     [formSeg.fechaUltimoServicio, formSeg.periodicidad, formSeg.diasPeriodicidad],
+  );
+
+  const fechaVencimientoEfectiva = formSeg.fechaVencimientoManual || fechaVencimientoPreview;
+
+  // Valores controlados de los Autocomplete del formulario (buscables con cientos de registros)
+  const clienteFormSeleccionado =
+    formSeg.cliente && formSeg.clienteId && String(formSeg.cliente.id) === String(formSeg.clienteId)
+      ? formSeg.cliente
+      : null;
+
+  const modeloFormSeleccionado = useMemo(
+    () =>
+      formSeg.modeloId
+        ? catalogoModelos.find((m) => String(m.id) === String(formSeg.modeloId)) || null
+        : null,
+    [catalogoModelos, formSeg.modeloId],
   );
 
   const fechaVencimientoRenovacionPreview = useMemo(() => {
@@ -348,25 +460,142 @@ export default function SeguimientoCrm({
     }
   };
 
-  const handleAbrirNuevo = () => {
+  const abrirFormularioNuevo = (fechaVencimientoManual = '', cliente = null) => {
     setEditandoId(null);
-    setFormSeg(crearFormInicial());
+    setFormSeg({
+      ...crearFormInicial(),
+      fechaVencimientoManual,
+      ...(cliente?.id != null ? { clienteId: cliente.id, cliente } : {}),
+    });
     setErrorForm(null);
     setOpenFormModal(true);
   };
 
+  const handleAbrirNuevo = () => abrirFormularioNuevo();
+
+  // Calendario: clic en un día → nuevo seguimiento con ese día como vencimiento
+  // (y con el cliente prellenado si el calendario es el exclusivo de un cliente)
+  const handleNuevoEnFecha = (fechaIso) => abrirFormularioNuevo(fechaIso, clienteCalendario);
+
+  const handleCambiarVista = (valor) => {
+    if (!valor) return;
+    setMesCalendario(mesDeFechaCalendario(fechaHoyIso));
+    setVista(valor);
+  };
+
+  // Atajo de la tabla: calendario exclusivo del cliente, abierto en el mes de ese vencimiento
+  const handleVerCalendarioCliente = (seg) => {
+    if (seg.cliente?.id == null) return;
+    setClienteCalendario(seg.cliente);
+    setMesCalendario(mesDeFechaCalendario(seg.fechaVencimiento) ?? mesDeFechaCalendario(fechaHoyIso));
+    setVista('CALENDARIO');
+  };
+
+  // Recordatorios ----------------------------------------------------------
+  const handleAbrirNuevoRecordatorio = () => {
+    // Con el calendario exclusivo de un cliente activo, ese cliente llega prellenado (editable)
+    const cliente = vista === 'CALENDARIO' ? clienteCalendario : null;
+    setRecordatorioEditandoId(null);
+    setFormRecordatorio(crearFormRecordatorio(fechaHoyIso, cliente));
+    setErrorRecordatorio(null);
+    setOpenRecordatorio(true);
+  };
+
+  const handleEditarRecordatorio = (rec) => {
+    setRecordatorioEditandoId(rec.id);
+    setFormRecordatorio(formDesdeRecordatorio(rec));
+    setErrorRecordatorio(null);
+    setOpenRecordatorio(true);
+  };
+
+  const handleGuardarRecordatorio = async () => {
+    const mensaje = validarFormRecordatorio(formRecordatorio);
+    if (mensaje) {
+      setErrorRecordatorio(mensaje);
+      return;
+    }
+    try {
+      setGuardandoRecordatorio(true);
+      setErrorRecordatorio(null);
+      const payload = payloadDesdeFormRecordatorio(formRecordatorio);
+      if (recordatorioEditandoId) {
+        await recordatoriosService.actualizar(recordatorioEditandoId, payload);
+      } else {
+        await recordatoriosService.crear(payload);
+      }
+      setOpenRecordatorio(false);
+      setToast({
+        open: true,
+        severity: 'success',
+        message: recordatorioEditandoId
+          ? 'Recordatorio actualizado correctamente.'
+          : 'Recordatorio registrado correctamente.',
+      });
+      recargarRecordatorios();
+    } catch (err) {
+      setErrorRecordatorio(err instanceof Error ? err.message : 'No se pudo guardar el recordatorio.');
+    } finally {
+      setGuardandoRecordatorio(false);
+    }
+  };
+
+  const handleCompletarRecordatorio = async (rec) => {
+    try {
+      await recordatoriosService.completar(rec.id);
+      setToast({ open: true, severity: 'success', message: 'Recordatorio marcado como completado.' });
+      recargarRecordatorios();
+    } catch (err) {
+      setToast({
+        open: true,
+        severity: 'error',
+        message: err instanceof Error ? err.message : 'No se pudo marcar el recordatorio como completado.',
+      });
+    }
+  };
+
+  const handleConfirmarEliminarRecordatorio = async () => {
+    if (!recordatorioAEliminar) return;
+    try {
+      setEliminandoRecordatorio(true);
+      await recordatoriosService.eliminar(recordatorioAEliminar.id);
+      setRecordatorioAEliminar(null);
+      setToast({ open: true, severity: 'success', message: 'Recordatorio eliminado.' });
+      recargarRecordatorios();
+    } catch (err) {
+      setToast({
+        open: true,
+        severity: 'error',
+        message: err instanceof Error ? err.message : 'No se pudo eliminar el recordatorio.',
+      });
+    } finally {
+      setEliminandoRecordatorio(false);
+    }
+  };
+
+  const minutosAvisoForm = componerAvisoMinutos(formRecordatorio.avisoCantidad, formRecordatorio.avisoUnidad);
+
   const handleAbrirEditar = (seg) => {
+    const periodicidad = (seg.periodicidad || 'ANUAL').toUpperCase();
+    const calculada = calcularFechaVencimientoEstimada(
+      seg.fechaUltimoServicio,
+      periodicidad,
+      seg.diasPeriodicidad,
+    );
     setEditandoId(seg.id);
     setFormSeg({
       clienteId: seg.cliente?.id || '',
+      cliente: seg.cliente || null,
       ejecutivaId: seg.ejecutiva?.id ? String(seg.ejecutiva.id) : '',
       modeloId: seg.modelo?.id || '',
       nombreServicio: seg.nombreServicio || '',
       matriz: (seg.matriz || 'AGUAS').toUpperCase(),
       norma: seg.norma || '',
-      periodicidad: (seg.periodicidad || 'ANUAL').toUpperCase(),
+      periodicidad,
       diasPeriodicidad: seg.diasPeriodicidad || 365,
       fechaUltimoServicio: seg.fechaUltimoServicio || obtenerFechaHoyIsoLocal(),
+      // Si la fecha guardada no coincide con la calculada, se conserva como fijada (no se mueve al editar)
+      fechaVencimientoManual:
+        seg.fechaVencimiento && seg.fechaVencimiento !== calculada ? seg.fechaVencimiento : '',
       horaVencimiento: normalizarHoraVencimiento(seg.horaVencimiento),
       diasAnticipacion: seg.diasAnticipacion || 30,
       notasComerciales: seg.notasComerciales || '',
@@ -405,6 +634,10 @@ export default function SeguimientoCrm({
       setErrorForm('Indica la fecha del último servicio.');
       return;
     }
+    if (fechaVencimientoEfectiva && fechaVencimientoEfectiva < formSeg.fechaUltimoServicio) {
+      setErrorForm('La fecha de vencimiento no puede ser anterior a la fecha del último servicio.');
+      return;
+    }
 
     const diasPer =
       formSeg.periodicidad === 'PERSONALIZADA'
@@ -421,7 +654,7 @@ export default function SeguimientoCrm({
       periodicidad: formSeg.periodicidad,
       diasPeriodicidad: diasPer,
       fechaUltimoServicio: formSeg.fechaUltimoServicio,
-      fechaVencimiento: fechaVencimientoPreview || null,
+      fechaVencimiento: fechaVencimientoEfectiva || null,
       horaVencimiento: normalizarHoraVencimiento(formSeg.horaVencimiento),
       diasAnticipacion: Math.max(1, Number(formSeg.diasAnticipacion) || 30),
       notasComerciales: formSeg.notasComerciales.trim() || null,
@@ -463,6 +696,9 @@ export default function SeguimientoCrm({
       resultado: 'CONTACTADO',
       comentario: '',
       proximaFechaContacto: '',
+      enviarCorreo: false,
+      correoDestino: seg.cliente?.correo || '',
+      correoAsunto: `Seguimiento ${seg.nombreServicio || 'de servicio'} — ICAYS`,
     });
     try {
       setLoadingInteracciones(true);
@@ -494,16 +730,39 @@ export default function SeguimientoCrm({
         proximaFechaContacto: formInteraccion.proximaFechaContacto || null,
       });
       setInteracciones((prev) => [creada, ...prev]);
+
+      let mensajeToast = 'Interacción registrada en la bitácora del cliente.';
+      let severidadToast = 'success';
+      if (formInteraccion.enviarCorreo) {
+        try {
+          const resCorreo = await gmailService.enviarSeguimiento({
+            seguimientoId: segBitacora.id,
+            destinatario: formInteraccion.correoDestino,
+            asunto: formInteraccion.correoAsunto.trim() || `Seguimiento ${segBitacora.nombreServicio || ''} — ICAYS`,
+            mensaje: formInteraccion.comentario.trim(),
+          });
+          mensajeToast = `Interacción registrada y ${resCorreo?.mensaje || 'correo enviado.'}`;
+        } catch (errCorreo) {
+          severidadToast = 'warning';
+          mensajeToast = `Interacción guardada en bitácora, pero no se pudo enviar el correo: ${
+            errCorreo instanceof Error ? errCorreo.message : 'error al enviar'
+          }`;
+        }
+      }
+
       setFormInteraccion({
         tipoContacto: 'LLAMADA',
         resultado: 'CONTACTADO',
         comentario: '',
         proximaFechaContacto: '',
+        enviarCorreo: false,
+        correoDestino: segBitacora.cliente?.correo || '',
+        correoAsunto: `Seguimiento ${segBitacora.nombreServicio || 'de servicio'} — ICAYS`,
       });
       setToast({
         open: true,
-        severity: 'success',
-        message: 'Interacción registrada en la bitácora del cliente.',
+        severity: severidadToast,
+        message: mensajeToast,
       });
       await cargarSeguimientos();
     } catch (err) {
@@ -706,6 +965,23 @@ export default function SeguimientoCrm({
 
           <Button
             size="small"
+            variant="outlined"
+            startIcon={<PlusIcon />}
+            onClick={handleAbrirNuevoRecordatorio}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              borderRadius: '8px',
+              color: '#0f2a4a',
+              borderColor: '#0f2a4a',
+              '&:hover': { borderColor: '#1e3a5f', backgroundColor: '#f1f5f9' },
+            }}
+          >
+            Nuevo Recordatorio
+          </Button>
+
+          <Button
+            size="small"
             variant="contained"
             startIcon={<PlusIcon />}
             onClick={handleAbrirNuevo}
@@ -795,12 +1071,10 @@ export default function SeguimientoCrm({
       <div className="core-panel-card">
         <div className="core-panel-toolbar">
           <div className="core-toolbar-filters">
-            <input
-              type="text"
+            <CampoBusquedaServidor
+              onBuscar={setCriterioBusqueda}
               placeholder="Buscar por cliente, clave, RFC, servicio o norma..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="core-search-input"
+              ariaLabel="Buscar seguimientos"
               style={{ minWidth: '280px' }}
             />
 
@@ -810,7 +1084,7 @@ export default function SeguimientoCrm({
               className="core-select-filter"
               aria-label="Filtrar por estatus"
             >
-              <option value="TODOS">Todos los estatus ({kpis.total ?? seguimientos.length})</option>
+              <option value="TODOS">Todos los estatus ({kpis.total ?? 0})</option>
               <option value="VIGENTE">Vigente</option>
               <option value="PROXIMO_VENCER">Próximo a vencer</option>
               <option value="URGENTE">Urgente</option>
@@ -833,13 +1107,62 @@ export default function SeguimientoCrm({
                 </option>
               ))}
             </select>
+
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={vista}
+              onChange={(_, valor) => handleCambiarVista(valor)}
+              aria-label="Vista del seguimiento"
+              className="crm-vista-toggle"
+            >
+              <ToggleButton value="TABLA" aria-label="Vista de tabla">
+                Tabla
+              </ToggleButton>
+              <ToggleButton value="CALENDARIO" aria-label="Vista de calendario">
+                Calendario
+              </ToggleButton>
+            </ToggleButtonGroup>
+
+            <GoogleCalendarConexion
+              onAviso={(severity, message) => setToast({ open: true, severity, message })}
+            />
           </div>
 
           <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 600 }}>
-            {loading ? 'Cargando...' : `${itemsFiltrados.length} seguimientos`}
+            {vista === 'TABLA'
+              ? tabla.cargandoInicial
+                ? 'Cargando...'
+                : `${tabla.totalElements.toLocaleString('es-MX')} seguimientos`
+              : calendario.data === null
+                ? 'Cargando...'
+                : `${seguimientosCalendario.length.toLocaleString('es-MX')} seguimientos`}
           </span>
         </div>
 
+        {vista === 'CALENDARIO' ? (
+          <CrmCalendarioPanel
+            seguimientos={seguimientosCalendario}
+            recordatorios={recordatoriosCalendario}
+            errorRecordatorios={consultaRecordatorios.error}
+            loading={loading || consultaRecordatorios.loading}
+            fechaHoyIso={fechaHoyIso}
+            estatusConfig={ESTATUS_CRM_CONFIG}
+            clienteSeleccionado={clienteCalendario}
+            onClienteChange={setClienteCalendario}
+            mesVisible={mesCalendario}
+            onMesVisibleChange={setMesCalendario}
+            onContacto={(seg) => void handleAbrirBitacora(seg)}
+            onRecotizar={(seg) => void handleAbrirRecotizar(seg)}
+            onRenovar={handleAbrirRenovar}
+            onEditar={handleAbrirEditar}
+            onNuevoEnFecha={handleNuevoEnFecha}
+            onEditarRecordatorio={handleEditarRecordatorio}
+            onCompletarRecordatorio={(rec) => void handleCompletarRecordatorio(rec)}
+            onEliminarRecordatorio={setRecordatorioAEliminar}
+          />
+        ) : (
+        <>
         <div className="core-table-wrap">
           <table className={`core-table crm-table${esJefaOAdmin ? ' crm-table--con-ejecutiva' : ''}`}>
             <colgroup>
@@ -869,21 +1192,21 @@ export default function SeguimientoCrm({
               </tr>
             </thead>
             <tbody>
-              {loading ? (
+              {tabla.cargandoInicial || (tabla.loading && tabla.items.length === 0) ? (
                 <tr>
                   <td colSpan={totalColumnas} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
                     <CircularProgress size={20} sx={{ mr: 1, verticalAlign: 'middle' }} />
                     Consultando seguimientos de monitoreo...
                   </td>
                 </tr>
-              ) : itemsFiltrados.length === 0 ? (
+              ) : tabla.items.length === 0 ? (
                 <tr>
                   <td colSpan={totalColumnas} style={{ textAlign: 'center', padding: '38px 24px', color: '#64748b' }}>
                     No hay seguimientos de monitoreo que coincidan con los filtros actuales.
                   </td>
                 </tr>
               ) : (
-                itemsFiltrados.map((seg) => {
+                tabla.items.map((seg) => {
                   const matriz = (seg.matriz || seg.modelo?.matriz || 'AGUAS').toUpperCase();
                   const detalleCliente = [
                     seg.cliente?.claveCliente,
@@ -1012,6 +1335,25 @@ export default function SeguimientoCrm({
                             </Button>
                           </Tooltip>
 
+                          <Tooltip title="Ver calendario de este cliente" arrow>
+                            <span className="crm-accion-envoltura">
+                              <IconButton
+                                size="small"
+                                aria-label={`Ver calendario de ${seg.cliente?.razonSocial || 'este cliente'}`}
+                                onClick={() => handleVerCalendarioCliente(seg)}
+                                disabled={seg.cliente?.id == null}
+                                sx={{
+                                  ...SX_ICONO_ACCION,
+                                  color: '#4338ca',
+                                  borderColor: '#c7d2fe',
+                                  '&:hover': { backgroundColor: '#eef2ff', borderColor: '#818cf8' },
+                                }}
+                              >
+                                <CalendarioIcon />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+
                           <Tooltip title="Renovar ciclo con nueva fecha de último servicio" arrow>
                             <IconButton
                               size="small"
@@ -1052,6 +1394,18 @@ export default function SeguimientoCrm({
             </tbody>
           </table>
         </div>
+        <BarraPaginacion
+          page={tabla.page}
+          size={tabla.size}
+          totalElements={tabla.totalElements}
+          totalPages={tabla.totalPages}
+          onPageChange={tabla.setPage}
+          onSizeChange={tabla.setSize}
+          loading={tabla.loading}
+          sustantivo="seguimientos"
+        />
+        </>
+        )}
       </div>
 
       {/* MODAL ALTA / EDICIÓN DE SEGUIMIENTO */}
@@ -1068,21 +1422,15 @@ export default function SeguimientoCrm({
         <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {errorForm && <Alert severity="error">{errorForm}</Alert>}
 
-          <TextField
-            select
-            size="small"
-            fullWidth
-            required
+          <AutocompleteClienteServidor
+            id="seguimiento-cliente-catalogo"
+            value={clienteFormSeleccionado}
+            onChange={(nuevo) =>
+              setFormSeg((p) => ({ ...p, clienteId: nuevo ? nuevo.id : '', cliente: nuevo }))
+            }
             label="Cliente"
-            value={formSeg.clienteId}
-            onChange={(e) => setFormSeg((p) => ({ ...p, clienteId: e.target.value }))}
-          >
-            {clientes.map((c) => (
-              <MenuItem key={c.id} value={c.id}>
-                {c.claveCliente || 'CLI'} — {c.razonSocial || c.rfc}
-              </MenuItem>
-            ))}
-          </TextField>
+            required
+          />
 
           {esJefaOAdmin && ejecutivas.length > 0 && (
             <TextField
@@ -1104,23 +1452,34 @@ export default function SeguimientoCrm({
             </TextField>
           )}
 
-          <TextField
-            select
-            size="small"
+          <Autocomplete
+            id="seguimiento-modelo-catalogo"
+            options={catalogoModelos}
+            value={modeloFormSeleccionado}
+            onChange={(_event, newValue) => handleSeleccionarModelo(newValue ? newValue.id : '')}
+            filterOptions={filtrarModelosCatalogo}
+            getOptionLabel={etiquetaModeloCatalogo}
+            getOptionKey={claveOpcionCatalogo}
+            isOptionEqualToValue={mismaOpcionCatalogo}
+            renderOption={(props, option) => {
+              const { key, ...liProps } = props;
+              return <OpcionModeloCatalogo key={key} liProps={liProps} modelo={option} />;
+            }}
+            noOptionsText={TEXTO_SIN_MODELOS}
+            loading={loadingModelos}
+            loadingText="Cargando modelos..."
+            autoHighlight
             fullWidth
-            label="Modelo del Catálogo (Opcional — autocompleta matriz y norma)"
-            value={formSeg.modeloId}
-            onChange={(e) => handleSeleccionarModelo(e.target.value)}
-          >
-            <MenuItem value="">
-              <em>Sin modelo del catálogo</em>
-            </MenuItem>
-            {catalogoModelos.map((m) => (
-              <MenuItem key={m.id} value={m.id}>
-                {m.folioModelo} [{m.matriz}] — {m.norma || m.descripcion}
-              </MenuItem>
-            ))}
-          </TextField>
+            size="small"
+            slotProps={SLOT_PROPS_AUTOCOMPLETE_CATALOGO}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Modelo del Catálogo (Opcional — autocompleta matriz y norma)"
+                placeholder="Sin modelo · busca por folio, matriz, norma o descripción"
+              />
+            )}
+          />
 
           <TextField
             size="small"
@@ -1226,14 +1585,42 @@ export default function SeguimientoCrm({
             <TextField
               size="small"
               fullWidth
+              type="date"
               label="Fecha de vencimiento"
-              value={fechaVencimientoPreview ? formatearFecha(fechaVencimientoPreview) : ''}
-              placeholder="dd/mm/aaaa"
-              helperText="Según la periodicidad"
+              value={fechaVencimientoEfectiva}
+              onChange={(e) => {
+                const valor = e.target.value;
+                // Elegir la misma fecha que daría la periodicidad vuelve al cálculo automático
+                setFormSeg((p) => ({
+                  ...p,
+                  fechaVencimientoManual: valor && valor !== fechaVencimientoPreview ? valor : '',
+                }));
+              }}
+              helperText={
+                formSeg.fechaVencimientoManual ? (
+                  <span>
+                    Fijada ·{' '}
+                    <button
+                      type="button"
+                      className="crm-link-boton"
+                      onClick={() => setFormSeg((p) => ({ ...p, fechaVencimientoManual: '' }))}
+                      title={`Usar la calculada: ${formatearFecha(fechaVencimientoPreview)}`}
+                    >
+                      usar calculada
+                    </button>
+                  </span>
+                ) : (
+                  'Según la periodicidad'
+                )
+              }
               slotProps={{
-                input: { readOnly: true, sx: { backgroundColor: '#f0f9ff', fontWeight: 700 } },
+                input: {
+                  sx: {
+                    backgroundColor: formSeg.fechaVencimientoManual ? '#fffbeb' : '#f0f9ff',
+                    fontWeight: 700,
+                  },
+                },
                 inputLabel: { shrink: true },
-                htmlInput: { 'aria-readonly': true, tabIndex: -1 },
               }}
             />
 
@@ -1385,6 +1772,63 @@ export default function SeguimientoCrm({
             }
           />
 
+          <div
+            style={{
+              backgroundColor: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '8px',
+              padding: '8px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                color: '#0f2a4a',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(formInteraccion.enviarCorreo)}
+                onChange={(e) =>
+                  setFormInteraccion((p) => ({ ...p, enviarCorreo: e.target.checked }))
+                }
+              />
+              También enviar este mensaje por correo (@icays.mx) al cliente
+            </label>
+
+            {formInteraccion.enviarCorreo && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  type="email"
+                  label="Correo de destino"
+                  value={formInteraccion.correoDestino}
+                  onChange={(e) =>
+                    setFormInteraccion((p) => ({ ...p, correoDestino: e.target.value }))
+                  }
+                />
+                <TextField
+                  size="small"
+                  fullWidth
+                  label="Asunto del correo"
+                  value={formInteraccion.correoAsunto}
+                  onChange={(e) =>
+                    setFormInteraccion((p) => ({ ...p, correoAsunto: e.target.value }))
+                  }
+                />
+              </div>
+            )}
+          </div>
+
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             <TextField
               size="small"
@@ -1530,12 +1974,163 @@ export default function SeguimientoCrm({
         </DialogActions>
       </Dialog>
 
+      {/* MODAL ALTA / EDICIÓN DE RECORDATORIO */}
+      <Dialog
+        open={openRecordatorio}
+        onClose={() => !guardandoRecordatorio && setOpenRecordatorio(false)}
+        maxWidth="sm"
+        fullWidth
+        slotProps={{ paper: { sx: { borderRadius: '14px' } } }}
+      >
+        <DialogTitle sx={{ fontWeight: 800, color: '#0f2a4a', fontSize: '16px' }}>
+          {recordatorioEditandoId ? 'Editar Recordatorio' : 'Nuevo Recordatorio'}
+        </DialogTitle>
+        <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {errorRecordatorio && <Alert severity="error">{errorRecordatorio}</Alert>}
+
+          <TextField
+            size="small"
+            fullWidth
+            required
+            label="Título"
+            value={formRecordatorio.titulo}
+            onChange={(e) => setFormRecordatorio((p) => ({ ...p, titulo: e.target.value }))}
+            slotProps={{ htmlInput: { maxLength: LARGO_MAXIMO_TITULO_RECORDATORIO } }}
+          />
+
+          <AutocompleteClienteServidor
+            id="recordatorio-cliente-catalogo"
+            value={formRecordatorio.cliente}
+            onChange={(nuevo) => setFormRecordatorio((p) => ({ ...p, cliente: nuevo }))}
+            label="Cliente (opcional)"
+          />
+
+          <div className="crm-form-recordatorio-fila">
+            <TextField
+              size="small"
+              fullWidth
+              required
+              type="date"
+              label="Fecha"
+              value={formRecordatorio.fecha}
+              onChange={(e) => setFormRecordatorio((p) => ({ ...p, fecha: e.target.value }))}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <TextField
+              size="small"
+              fullWidth
+              required
+              type="time"
+              label="Hora"
+              value={formRecordatorio.hora}
+              onChange={(e) => setFormRecordatorio((p) => ({ ...p, hora: e.target.value }))}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 60 } }}
+            />
+          </div>
+
+          <div className="crm-form-recordatorio-fila">
+            <TextField
+              size="small"
+              fullWidth
+              type="number"
+              label="Aviso antes"
+              value={formRecordatorio.avisoCantidad}
+              onChange={(e) => setFormRecordatorio((p) => ({ ...p, avisoCantidad: e.target.value }))}
+              helperText={Number.isNaN(minutosAvisoForm) ? ' ' : describirAvisoRecordatorio(minutosAvisoForm)}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: 0, step: 1 } }}
+            />
+            <TextField
+              select
+              size="small"
+              fullWidth
+              label="Unidad"
+              value={formRecordatorio.avisoUnidad}
+              onChange={(e) => setFormRecordatorio((p) => ({ ...p, avisoUnidad: e.target.value }))}
+            >
+              {OPCIONES_UNIDAD_AVISO.map((op) => (
+                <MenuItem key={op.value} value={op.value}>
+                  {op.label}
+                </MenuItem>
+              ))}
+            </TextField>
+          </div>
+
+          <TextField
+            size="small"
+            fullWidth
+            multiline
+            minRows={3}
+            label="Descripción"
+            value={formRecordatorio.descripcion}
+            onChange={(e) => setFormRecordatorio((p) => ({ ...p, descripcion: e.target.value }))}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 1.5 }}>
+          <Button
+            onClick={() => setOpenRecordatorio(false)}
+            disabled={guardandoRecordatorio}
+            sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600 }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            disabled={guardandoRecordatorio}
+            onClick={() => void handleGuardarRecordatorio()}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 700,
+              borderRadius: '8px',
+              backgroundColor: '#0f2a4a',
+              '&:hover': { backgroundColor: '#1e3a5f' },
+            }}
+          >
+            {guardandoRecordatorio
+              ? 'Guardando...'
+              : recordatorioEditandoId
+                ? 'Guardar cambios'
+                : 'Registrar recordatorio'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* CONFIRMAR ELIMINAR RECORDATORIO */}
+      <Dialog
+        open={Boolean(recordatorioAEliminar)}
+        onClose={() => !eliminandoRecordatorio && setRecordatorioAEliminar(null)}
+        maxWidth="xs"
+        fullWidth
+        slotProps={{ paper: { sx: { borderRadius: '14px' } } }}
+      >
+        <DialogTitle sx={{ fontWeight: 800, color: '#0f2a4a', fontSize: '16px' }}>Eliminar recordatorio</DialogTitle>
+        <DialogContent dividers sx={{ fontSize: '13.5px', color: '#334155' }}>
+          ¿Eliminar el recordatorio «{recordatorioAEliminar?.titulo}»?
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 1.5 }}>
+          <Button
+            onClick={() => setRecordatorioAEliminar(null)}
+            disabled={eliminandoRecordatorio}
+            sx={{ textTransform: 'none', color: '#64748b', fontWeight: 600 }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={eliminandoRecordatorio}
+            onClick={() => void handleConfirmarEliminarRecordatorio()}
+            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '8px' }}
+          >
+            {eliminandoRecordatorio ? 'Eliminando...' : 'Eliminar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       {/* DRAWER RE-COTIZAR EN 1 CLIC */}
       <CotizacionDrawer
         open={Boolean(segRecotizar)}
         onClose={() => setSegRecotizar(null)}
         onSave={handleGuardarRecotizacion}
-        clientes={clientes}
         catalogoModelos={catalogoModelos}
         loadingModelos={loadingModelos}
         siguienteFolio={siguienteFolio}

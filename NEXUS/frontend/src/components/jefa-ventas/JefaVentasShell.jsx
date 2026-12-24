@@ -1,26 +1,32 @@
-import { useState, useMemo } from 'react';
+import { lazy, useState, useMemo } from 'react';
 import JefaVentasNav from './JefaVentasNav';
 import JefaResumenComercial from './JefaResumenComercial';
-import JefaCotizacionesAutorizacion from './JefaCotizacionesAutorizacion';
-import JefaClientesGlobal from './JefaClientesGlobal';
-import ModelosEjecutiva from '../ejecutiva/ModelosEjecutiva';
-import SupervisionEjecutiva from '../ejecutiva/SupervisionEjecutiva';
-import SeguimientoCrm from '../ejecutiva/SeguimientoCrm';
-import GuiaTecnicaComercial from '../ejecutiva/GuiaTecnicaComercial';
-import JefaCanalesWhatsApp from './JefaCanalesWhatsApp';
-import JefaEjecutivasManager from './JefaEjecutivasManager';
+import CargaDiferida from '../comun/CargaDiferida';
+import { hayResultadoCallbackGoogle } from '../../services/googleCalendarService';
 import { useCotizaciones } from '../../hooks/useCotizaciones';
 import { useClientes } from '../../hooks/useClientes';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/core_control.css';
 import '../../css/Cotizaciones.css';
 
+// Vistas secundarias: se descargan solo al abrir su pestaña (el Resumen se carga directo)
+const JefaCotizacionesAutorizacion = lazy(() => import('./JefaCotizacionesAutorizacion'));
+const JefaClientesGlobal = lazy(() => import('./JefaClientesGlobal'));
+const JefaEjecutivasManager = lazy(() => import('./JefaEjecutivasManager'));
+const ModelosEjecutiva = lazy(() => import('../ejecutiva/ModelosEjecutiva'));
+const SupervisionEjecutiva = lazy(() => import('../ejecutiva/SupervisionEjecutiva'));
+const JefaCanalesWhatsApp = lazy(() => import('./JefaCanalesWhatsApp'));
+const GuiaTecnicaComercial = lazy(() => import('../ejecutiva/GuiaTecnicaComercial'));
+const SeguimientoCrm = lazy(() => import('../ejecutiva/SeguimientoCrm'));
+const FormatosSheets = lazy(() => import('../ejecutiva/FormatosSheets'));
+
 /**
  * Shell principal para el rol JEFA_VENTAS (Dirección Comercial).
  * Centraliza el resumen ejecutivo, autorización Firma 2 de cotizaciones y cartera global.
  */
 export default function JefaVentasShell({ user, onLogout, onUserUpdated }) {
-  const [activeTab, setActiveTab] = useState('resumen');
+  // De regreso del OAuth2 de Google Calendar se abre directo Radar de clientes (ahí se confirma)
+  const [activeTab, setActiveTab] = useState(() => (hayResultadoCallbackGoogle() ? 'crm' : 'resumen'));
 
   const cotizacionesState = useCotizaciones();
   const clientesState = useClientes();
@@ -46,57 +52,68 @@ export default function JefaVentasShell({ user, onLogout, onUserUpdated }) {
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <main className="ejecutiva-main" style={{ flex: 1 }}>
-          {activeTab === 'cotizaciones' ? (
-            <JefaCotizacionesAutorizacion
-              user={user}
-              cotizacionesState={cotizacionesState}
-            />
-          ) : activeTab === 'clientes' ? (
-            <JefaClientesGlobal clientesState={clientesState} />
-          ) : activeTab === 'ejecutivas' ? (
-            <JefaEjecutivasManager />
-          ) : activeTab === 'modelos' ? (
-            <ModelosEjecutiva
-              user={user}
-              onLogout={onLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              embedded
-            />
-          ) : activeTab === 'crm' ? (
-            <SeguimientoCrm
-              user={user}
-              onLogout={onLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              embedded
-            />
-          ) : activeTab === 'supervision' ? (
-            <SupervisionEjecutiva
-              user={user}
-              onLogout={onLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              embedded
-            />
-          ) : activeTab === 'canales-whatsapp' ? (
-            <JefaCanalesWhatsApp isSuperAdmin={false} />
-          ) : activeTab === 'guia-tecnica' ? (
-            <GuiaTecnicaComercial
-              user={user}
-              onLogout={onLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              embedded
-            />
-          ) : (
-            <JefaResumenComercial
-              cotizacionesState={cotizacionesState}
-              clientesState={clientesState}
-              onIrAutorizar={() => setActiveTab('cotizaciones')}
-              onIrClientes={() => setActiveTab('clientes')}
-            />
-          )}
+          <CargaDiferida resetKey={activeTab}>
+            {activeTab === 'cotizaciones' ? (
+              <JefaCotizacionesAutorizacion
+                user={user}
+                cotizacionesState={cotizacionesState}
+              />
+            ) : activeTab === 'clientes' ? (
+              <JefaClientesGlobal clientesState={clientesState} />
+            ) : activeTab === 'ejecutivas' ? (
+              <JefaEjecutivasManager />
+            ) : activeTab === 'modelos' ? (
+              <ModelosEjecutiva
+                user={user}
+                onLogout={onLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                embedded
+              />
+            ) : activeTab === 'crm' ? (
+              <SeguimientoCrm
+                user={user}
+                onLogout={onLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                embedded
+              />
+            ) : activeTab === 'supervision' ? (
+              <SupervisionEjecutiva
+                user={user}
+                onLogout={onLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                embedded
+              />
+            ) : activeTab === 'canales-whatsapp' ? (
+              <JefaCanalesWhatsApp isSuperAdmin={false} />
+            ) : activeTab === 'guia-tecnica' ? (
+              <GuiaTecnicaComercial
+                user={user}
+                onLogout={onLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                embedded
+              />
+            ) : activeTab === 'formatos' ? (
+              <FormatosSheets
+                user={user}
+                onLogout={onLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                embedded
+                puedeGestionarColaborativo
+              />
+            ) : (
+              <JefaResumenComercial
+                cotizacionesState={cotizacionesState}
+                clientesState={clientesState}
+                onIrAutorizar={() => setActiveTab('cotizaciones')}
+                onIrClientes={() => setActiveTab('clientes')}
+              />
+            )}
+          </CargaDiferida>
         </main>
       </div>
     </div>

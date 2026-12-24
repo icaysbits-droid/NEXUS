@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import CoreAccessGuard from './CoreAccessGuard';
 import CoreNav from './CoreNav';
 import CoreOverview from './CoreOverview';
-import CoreUserManager from './CoreUserManager';
-import CoreRoleAreaManager from './CoreRoleAreaManager';
-import CoreGlobalClients from './CoreGlobalClients';
-import CoreLicencias from './CoreLicencias';
-import CoreHistorial from './CoreHistorial';
-import CoreSystemHealth from './CoreSystemHealth';
-import JefaCanalesWhatsApp from '../jefa-ventas/JefaCanalesWhatsApp';
+import CargaDiferida from '../comun/CargaDiferida';
+
+// Paneles pesados: se descargan solo al abrir su pestaña (el Resumen se carga directo)
+const CoreUserManager = lazy(() => import('./CoreUserManager'));
+const CoreRoleAreaManager = lazy(() => import('./CoreRoleAreaManager'));
+const CoreGlobalClients = lazy(() => import('./CoreGlobalClients'));
+const CoreLicencias = lazy(() => import('./CoreLicencias'));
+const CoreHistorial = lazy(() => import('./CoreHistorial'));
+const CoreSystemHealth = lazy(() => import('./CoreSystemHealth'));
+const JefaCanalesWhatsApp = lazy(() => import('../jefa-ventas/JefaCanalesWhatsApp'));
 
 export default function CoreControlShell({ user, onLogout }) {
   const [activeCoreTab, setActiveCoreTab] = useState('resumen');
@@ -25,23 +28,25 @@ export default function CoreControlShell({ user, onLogout }) {
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <main className="core-main">
-            {activeCoreTab === 'usuarios' ? (
-              <CoreUserManager />
-            ) : activeCoreTab === 'canales-whatsapp' ? (
-              <JefaCanalesWhatsApp isSuperAdmin={true} />
-            ) : activeCoreTab === 'licencias' ? (
-              <CoreLicencias />
-            ) : activeCoreTab === 'historial' ? (
-              <CoreHistorial user={user} />
-            ) : activeCoreTab === 'roles-areas' ? (
-              <CoreRoleAreaManager />
-            ) : activeCoreTab === 'cartera-global' ? (
-              <CoreGlobalClients />
-            ) : activeCoreTab === 'salud' ? (
-              <CoreSystemHealth />
-            ) : (
-              <CoreOverview setActiveCoreTab={setActiveCoreTab} />
-            )}
+            <CargaDiferida resetKey={activeCoreTab}>
+              {activeCoreTab === 'usuarios' ? (
+                <CoreUserManager />
+              ) : activeCoreTab === 'canales-whatsapp' ? (
+                <JefaCanalesWhatsApp isSuperAdmin={true} />
+              ) : activeCoreTab === 'licencias' ? (
+                <CoreLicencias />
+              ) : activeCoreTab === 'historial' ? (
+                <CoreHistorial user={user} />
+              ) : activeCoreTab === 'roles-areas' ? (
+                <CoreRoleAreaManager />
+              ) : activeCoreTab === 'cartera-global' ? (
+                <CoreGlobalClients />
+              ) : activeCoreTab === 'salud' ? (
+                <CoreSystemHealth />
+              ) : (
+                <CoreOverview setActiveCoreTab={setActiveCoreTab} />
+              )}
+            </CargaDiferida>
           </main>
         </div>
       </div>

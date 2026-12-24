@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, SyntheticEvent } from 'react';
+import Autocomplete from '@mui/material/Autocomplete';
+import type { AutocompleteRenderInputParams } from '@mui/material/Autocomplete';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import Button from '@mui/material/Button';
@@ -49,6 +51,17 @@ import {
   RESPONSABLE_MUESTREO_LABELS,
   TIEMPO_ENTREGA_LABELS
 } from '../../utils/cotizacionVef04';
+import {
+  claveOpcionCatalogo,
+  etiquetaModeloCatalogo,
+  filtrarModelosCatalogo,
+  mismaOpcionCatalogo,
+  SLOT_PROPS_AUTOCOMPLETE_CATALOGO,
+  TEXTO_SIN_MODELOS
+} from '../../services/catalogoBusquedaService';
+import type { ClienteOption, ModeloOption } from '../../services/catalogoBusquedaService';
+import { OpcionModeloCatalogo } from '../comun/OpcionCatalogoAutocomplete';
+import AutocompleteClienteServidor from '../comun/AutocompleteClienteServidor';
 import '../../css/ClienteDrawer.css';
 import '../../css/Cotizaciones.css';
 
@@ -140,7 +153,6 @@ export default function CotizacionDrawer({
   open,
   onClose,
   onSave,
-  clientes = [],
   catalogoModelos = [],
   loadingModelos = false,
   siguienteFolio = 'COT-0001',
@@ -154,7 +166,9 @@ export default function CotizacionDrawer({
   const [usarProspectoRapido, setUsarProspectoRapido] = useState<boolean>(false);
   const [prospectoRapido, setProspectoRapido] = useState<ProspectoRapidoData>(EMPTY_PROSPECTO);
 
-  const [selectedClienteId, setSelectedClienteId] = useState<string>('');
+  // Cliente elegido (objeto completo que devuelve la búsqueda en el servidor o el de la cotización a editar)
+  const [clienteSeleccionado, setClienteSeleccionado] = useState<ClienteOption | null>(null);
+  const selectedClienteId = clienteSeleccionado ? String(clienteSeleccionado.id) : '';
   const [datosFiscales, setDatosFiscales] = useState<DatosFiscalesClienteVEF04>(EMPTY_FISCALES);
 
   const [selectedModeloId, setSelectedModeloId] = useState<string>('');
@@ -174,10 +188,6 @@ export default function CotizacionDrawer({
 
   const [errorForm, setErrorForm] = useState<string | null>(null);
   const [guardando, setGuardando] = useState<boolean>(false);
-
-  const clienteSeleccionado = useMemo(() => {
-    return clientes.find((c) => String(c.id) === String(selectedClienteId)) || null;
-  }, [clientes, selectedClienteId]);
 
   const esClienteUnico = clienteSeleccionado?.estatus === 'UNICO';
 
@@ -220,12 +230,10 @@ export default function CotizacionDrawer({
     if (cotizacionInicial) {
       const meta = obtenerMetaVEF04(cotizacionInicial.id, cotizacionInicial.folio);
       setTipoEmision(modoInicial || meta?.tipoEmision || 'FORMAL_VEF04');
-      const cliId = cotizacionInicial.cliente?.id ?? cotizacionInicial.clienteId ?? '';
-      setSelectedClienteId(cliId ? String(cliId) : '');
+      const cliEncontrado = cotizacionInicial.cliente?.id != null ? cotizacionInicial.cliente : null;
+      setClienteSeleccionado(cliEncontrado);
       setUsarProspectoRapido(false);
 
-      const cliEncontrado =
-        cotizacionInicial.cliente || clientes.find((c) => String(c.id) === String(cliId)) || null;
       setDatosFiscales(meta?.datosFiscales || extraerDatosFiscalesDeCliente(cliEncontrado));
       setProspectoRapido(
         meta?.prospectoRapido || {
@@ -266,7 +274,7 @@ export default function CotizacionDrawer({
       setTipoEmision(modoInicial);
       setUsarProspectoRapido(modoInicial === 'RAPIDA');
       setProspectoRapido(EMPTY_PROSPECTO);
-      setSelectedClienteId('');
+      setClienteSeleccionado(null);
       setDatosFiscales(EMPTY_FISCALES);
       setSelectedModeloId('');
       setEsModeloExclusivo(false);
@@ -281,7 +289,7 @@ export default function CotizacionDrawer({
       setNuevaNotaManual('');
     }
     setErrorForm(null);
-  }, [open, cotizacionInicial, modoInicial, clientes, totalCotizaciones]);
+  }, [open, cotizacionInicial, modoInicial, totalCotizaciones]);
 
   // Sincronizar datos fiscales al elegir un cliente del catálogo
   useEffect(() => {
@@ -726,7 +734,7 @@ export default function CotizacionDrawer({
                     checked={usarProspectoRapido}
                     onChange={(e) => {
                       setUsarProspectoRapido(e.target.checked);
-                      if (e.target.checked) setSelectedClienteId('');
+                      if (e.target.checked) setClienteSeleccionado(null);
                     }}
                   />
                 }
@@ -772,30 +780,14 @@ export default function CotizacionDrawer({
           ) : (
             <>
               <div className="form-row full-width">
-                <TextField
-                  select
+                <AutocompleteClienteServidor
+                  id="cotizacion-cliente-catalogo"
+                  value={clienteSeleccionado}
+                  onChange={(nuevo: ClienteOption | null) => setClienteSeleccionado(nuevo)}
                   name="cliente"
                   label={tipoEmision === 'FORMAL_VEF04' ? 'Cliente del Catálogo *' : 'Cliente del Catálogo'}
-                  value={selectedClienteId}
-                  onChange={(e) => setSelectedClienteId(e.target.value)}
-                  size="small"
-                  variant="outlined"
                   className="drawer-textfield"
-                  fullWidth
-                >
-                  <MenuItem value="">
-                    <em>-- Selecciona un Cliente del Catálogo --</em>
-                  </MenuItem>
-                  {clientes.map((cli) => {
-                    const clave = cli.claveCliente || cli.clave_cliente || 'CLI';
-                    const razon = cli.razonSocial || cli.razon_social || cli.rfc || 'Cliente';
-                    return (
-                      <MenuItem key={cli.id} value={String(cli.id)}>
-                        {clave} — {razon} {cli.rfc ? `(${cli.rfc})` : ''}
-                      </MenuItem>
-                    );
-                  })}
-                </TextField>
+                />
               </div>
 
               {tipoEmision === 'FORMAL_VEF04' && (
@@ -892,24 +884,36 @@ export default function CotizacionDrawer({
 
           {!esModeloExclusivo ? (
             <div className="form-row full-width">
-              <TextField
-                select
-                label={loadingModelos ? 'Cargando modelos...' : 'Modelo del Catálogo ICAYS *'}
-                value={selectedModeloId}
-                onChange={(e) => setSelectedModeloId(e.target.value)}
-                size="small"
+              <Autocomplete<ModeloOption, false, false, false>
+                id="cotizacion-modelo-catalogo"
+                options={catalogoModelos}
+                value={modeloSeleccionado}
+                onChange={(_event: SyntheticEvent, newValue: ModeloOption | null) => {
+                  setSelectedModeloId(newValue ? String(newValue.id) : '');
+                }}
+                filterOptions={filtrarModelosCatalogo}
+                getOptionLabel={etiquetaModeloCatalogo}
+                getOptionKey={claveOpcionCatalogo}
+                isOptionEqualToValue={mismaOpcionCatalogo}
+                renderOption={(props, option: ModeloOption) => {
+                  const { key, ...liProps } = props;
+                  return <OpcionModeloCatalogo key={key} liProps={liProps} modelo={option} />;
+                }}
+                noOptionsText={TEXTO_SIN_MODELOS}
+                loading={loadingModelos}
+                loadingText="Cargando modelos..."
+                autoHighlight
                 fullWidth
-                disabled={loadingModelos}
-              >
-                <MenuItem value="">
-                  <em>-- Selecciona un Modelo Analítico --</em>
-                </MenuItem>
-                {catalogoModelos.map((mod) => (
-                  <MenuItem key={mod.id} value={String(mod.id)}>
-                    {mod.folioModelo || mod.folio_modelo || 'MOD'} · [{mod.matriz}] {mod.norma} — {formatMoneyMXN(mod.precioBase)}
-                  </MenuItem>
-                ))}
-              </TextField>
+                size="small"
+                slotProps={SLOT_PROPS_AUTOCOMPLETE_CATALOGO}
+                renderInput={(params: AutocompleteRenderInputParams) => (
+                  <TextField
+                    {...params}
+                    label={loadingModelos ? 'Cargando modelos...' : 'Modelo del Catálogo ICAYS *'}
+                    placeholder="Busca por folio, matriz, norma, modalidad o descripción"
+                  />
+                )}
+              />
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

@@ -524,3 +524,18 @@
 .btn-modal-confirmar:hover {
   background-color: #b91c1c !important;
 }
+
+/* ================= CARTERA PAGINADA EN EL SERVIDOR ================= */
+.clientes-kpis {
+  margin-bottom: 14px;
+}
+
+/* Dentro de la tarjeta (barra de búsqueda + tabla + paginación) la tabla no lleva borde propio */
+.clientes-panel .clientes-tabla-scroll {
+  border: none;
+  border-radius: 0;
+}
+
+.clientes-panel .core-historial-paginacion {
+  border-top: 1px solid #e2e8f0;
+}

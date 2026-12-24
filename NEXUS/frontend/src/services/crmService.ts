@@ -2,6 +2,8 @@ import { API_BASE_URL } from './api';
 import { getActiveSession } from './auth';
 import { parsearFechaLocal } from './fechaService';
 import { manejarErrorHttp, notificarSesionExpirada } from './sesionService';
+import { normalizarPagina } from './paginacionService';
+import type { PageResponse } from '../types/paginacion';
 
 export const API_CRM_URL = `${API_BASE_URL}/crm`;
 
@@ -86,6 +88,11 @@ export interface SeguimientoRemuestreo {
   estatusCrm: EstatusCrm | string;
   ultimoHitoNotificado?: number | null;
   notasComerciales?: string | null;
+  /**
+   * `yyyy-MM-dd`: próxima fecha de contacto de la última interacción registrada (`CrmInteraccion`).
+   * La envía el backend en cada seguimiento de `/api/crm/seguimientos`; `null` si no hay.
+   */
+  proximaFechaContacto?: string | null;
   activo?: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -99,11 +106,47 @@ export interface CrmKpis {
   vencidos: number;
   contactados: number;
   recotizados: number;
+  /** Lo envía el backend con los KPIs calculados en PostgreSQL (GROUP BY). */
+  pausados?: number;
 }
 
+/**
+ * Respuesta de `GET /api/crm/seguimientos`. Con `page` y `size` llega paginada
+ * (`page`, `size`, `totalElements`, `totalPages`); sin ellos trae la lista completa.
+ * Los `kpis` son globales de la cartera (no dependen de la búsqueda ni de la página).
+ */
 export interface SeguimientoListadoResponse {
   seguimientos: SeguimientoRemuestreo[];
   kpis: CrmKpis;
+  page?: number;
+  size?: number;
+  totalElements?: number;
+  totalPages?: number;
+}
+
+/**
+ * Convierte la respuesta paginada de `listarSeguimientos({page, size})` a `PageResponse`.
+ * Si el backend no paginó (respuesta sin `page`), se pagina en memoria para no romper la tabla.
+ */
+export function paginaDesdeListadoSeguimientos(
+  data: SeguimientoListadoResponse,
+  page: number,
+  size: number,
+): PageResponse<SeguimientoRemuestreo> {
+  if (typeof data.page !== 'number') {
+    return normalizarPagina<SeguimientoRemuestreo>(data.seguimientos, page, size);
+  }
+  return normalizarPagina<SeguimientoRemuestreo>(
+    {
+      content: data.seguimientos,
+      totalElements: data.totalElements,
+      totalPages: data.totalPages,
+      number: data.page,
+      size: data.size ?? size,
+    },
+    page,
+    size,
+  );
 }
 
 export interface SeguimientoRemuestreoPayload {
@@ -165,6 +208,11 @@ export interface ListarSeguimientosParams {
   criterio?: string;
   estatus?: string;
   matriz?: string;
+  /** Página base 0. Sin `page`/`size` el backend devuelve todos (lo usa la vista Calendario). */
+  page?: number;
+  /** Máximo 100 en el backend. */
+  size?: number;
+  signal?: AbortSignal;
 }
 
 export const DIAS_POR_PERIODICIDAD: Record<PeriodicidadCrm, number> = {
@@ -367,7 +415,8 @@ const getAuthHeaders = (): Record<string, string> => {
 
 export const crmService = {
   /**
-   * GET /api/crm/seguimientos?criterio=&estatus=&matriz=
+   * GET /api/crm/seguimientos?criterio=&estatus=&matriz=&page=&size=
+   * La tabla pide páginas; el Calendario pide sin `page`/`size` para no perder eventos del mes.
    */
   listarSeguimientos: async (
     params?: ListarSeguimientosParams,
@@ -382,19 +431,33 @@ export const crmService = {
     if (params?.matriz && params.matriz.trim() && params.matriz !== 'TODAS') {
       query.set('matriz', params.matriz.trim());
     }
+    const page = params?.page;
+    const size = params?.size;
+    if (typeof page === 'number' && Number.isFinite(page) && typeof size === 'number' && Number.isFinite(size)) {
+      query.set('page', String(Math.max(0, Math.floor(page))));
+      query.set('size', String(Math.max(1, Math.floor(size))));
+    }
 
     const qs = query.toString();
     const url = `${API_CRM_URL}/seguimientos${qs ? `?${qs}` : ''}`;
     const res = await fetch(url, {
       method: 'GET',
       headers: getAuthHeaders(),
+      signal: params?.signal,
     });
 
     if (!res.ok) {
       await manejarErrorHttp(res, `Error al consultar los seguimientos de monitoreo (${res.status})`);
     }
 
-    return (await res.json()) as SeguimientoListadoResponse;
+    const data = (await res.json()) as SeguimientoListadoResponse;
+    const seguimientos = Array.isArray(data?.seguimientos) ? data.seguimientos : [];
+    return {
+      ...data,
+      seguimientos,
+      totalElements: typeof data?.totalElements === 'number' ? data.totalElements : seguimientos.length,
+      totalPages: typeof data?.totalPages === 'number' ? data.totalPages : seguimientos.length > 0 ? 1 : 0,
+    };
   },
 
   /**

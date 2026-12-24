@@ -1,0 +1,119 @@
+/* ==========================================================================
+   Formatos (Google Sheets embebido) — FormatosSheets.jsx
+   La pantalla ocupa el alto visible de .ejecutiva-main (padding 14px arriba y abajo)
+   y el editor embebido toma todo el espacio restante.
+   ========================================================================== */
+
+.formatos-sheets {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 28px);
+  min-height: 520px;
+}
+
+.formatos-sheets > * {
+  flex-shrink: 0;
+}
+
+.formatos-sheets-titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.formatos-sheets-titulo-icono {
+  display: inline-flex;
+  align-items: center;
+  color: #15803d;
+}
+
+.formatos-sheets-controles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.formatos-sheets-selector {
+  min-width: 280px;
+}
+
+.formatos-modo-toggle .MuiToggleButton-root {
+  padding: 5px 12px;
+  border-color: #cbd5e1;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-transform: none;
+  background-color: #ffffff;
+}
+
+.formatos-modo-toggle .MuiToggleButton-root.Mui-selected,
+.formatos-modo-toggle .MuiToggleButton-root.Mui-selected:hover {
+  background-color: #0f2a4a;
+  color: #ffffff;
+}
+
+.formatos-sheets-alerta {
+  margin-bottom: 12px;
+}
+
+.formatos-sheets-cargando {
+  display: flex;
+  justify-content: center;
+  padding: 48px 0;
+}
+
+/* Hoja vinculada: barra compacta + editor embebido */
+.formatos-sheets-visor {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  background-color: #ffffff;
+}
+
+.formatos-sheets-barra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+}
+
+.formatos-sheets-iframe {
+  flex: 1 1 auto;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+/* Sin hoja vinculada */
+.formatos-sheets-vacio {
+  padding: 32px 20px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  background-color: #ffffff;
+  text-align: center;
+}
+
+.formatos-sheets-vacio p {
+  margin: 0 0 14px;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.formatos-sheets-vacio-acciones {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
