@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS formato_plantilla_revisiones (
 
 -- 3. Seed: plantilla inicial VEF-04 (Rev. 1) con encabezado ICAYS, datos del cliente,
 --    tabla de partidas, totales y firmas
-INSERT INTO formato_plantillas (id, codigo, nombre, descripcion, revision_actual, estatus, esquema_json, activo)
+INSERT INTO formato_plantillas (id, codigo, nombre, descripcion, revision_actual, estatus, esquema_json, activo, created_at, updated_at)
 SELECT
     gen_random_uuid(),
     'VEF-04',
@@ -92,20 +92,23 @@ SELECT
     }
   ]
 }$json$,
-    TRUE
+    TRUE,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP
 WHERE NOT EXISTS (
     SELECT 1 FROM formato_plantillas WHERE codigo = 'VEF-04'
 );
 
 -- 4. Seed: Rev. 1 en el historial de la plantilla VEF-04 (mismo esquema que la versión vigente)
-INSERT INTO formato_plantilla_revisiones (id, plantilla_id, numero_revision, motivo_cambio, esquema_json, estatus_revision)
+INSERT INTO formato_plantilla_revisiones (id, plantilla_id, numero_revision, motivo_cambio, esquema_json, estatus_revision, created_at)
 SELECT
     gen_random_uuid(),
     p.id,
     1,
     'Plantilla inicial del formato VEF-04.',
     p.esquema_json,
-    'BORRADOR'
+    'BORRADOR',
+    CURRENT_TIMESTAMP
 FROM formato_plantillas p
 WHERE p.codigo = 'VEF-04'
   AND NOT EXISTS (

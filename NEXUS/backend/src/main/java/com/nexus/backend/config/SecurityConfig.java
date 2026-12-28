@@ -72,7 +72,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/core/**")
                     .hasAnyAuthority("ROLE_SUPER_ADMIN", "SUPER_ADMIN")
                 // Módulos comerciales internos: principio de mínimo privilegio (excluye rol CLIENTE B2B)
-                .requestMatchers("/api/clientes/**", "/api/modelos-cotizacion/**", "/api/cotizaciones/**", "/api/notas-cotizacion/**", "/api/whatsapp/**", "/api/crm/**")
+                .requestMatchers("/api/clientes/**", "/api/modelos-cotizacion/**", "/api/cotizaciones/**", "/api/solicitudes-servicio/**", "/api/notas-cotizacion/**", "/api/whatsapp/**", "/api/crm/**")
                     .hasAnyAuthority(
                         "ROLE_SUPER_ADMIN", "SUPER_ADMIN",
                         "ROLE_ADMIN", "ADMIN",
