@@ -1,0 +1,359 @@
+/* ==========================================================================
+   Toñito — botón y chat flotante global del asistente IA (TonitoAsistenteFlotante.jsx)
+   Se importa desde App.jsx al final de la lista fija de hojas (F19).
+   z-index 1150: por encima de las pantallas y por debajo de drawers (1200) y diálogos MUI (1300),
+   para no tapar los botones de acción de un drawer abierto.
+   ========================================================================== */
+
+/* Área de contenido de los entornos con Toñito (Ejecutiva y Jefa de Ventas; Core Control no usa
+   .ejecutiva-main): margen inferior para que el botón flotante (24 px + 52 px desde abajo) no tape
+   el botón "Siguiente" de la paginación al final de las tablas. */
+.ejecutiva-main {
+  padding-bottom: 88px;
+}
+
+/* Contenedor de la carga diferida (CargaDiferida, F19): no ocupa lugar en el layout,
+   no muestra loader y, si falla la descarga, el aviso queda abajo a la derecha. */
+.tonito-carga {
+  display: contents;
+}
+
+.tonito-carga > [role='status'] {
+  display: none;
+}
+
+.tonito-carga > [role='alert'] {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1150;
+  width: 320px;
+  min-height: 0 !important;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(15, 42, 74, 0.18);
+}
+
+/* Botón flotante minimalista con logo de asistente */
+.tonito-boton-flotante {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1150;
+  width: 48px;
+  height: 48px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #0f2a4a 0%, #0284c7 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(15, 42, 74, 0.22);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tonito-boton-flotante:hover,
+.tonito-boton-flotante.abierto {
+  box-shadow: 0 8px 22px rgba(2, 132, 199, 0.32);
+}
+
+.tonito-boton-flotante:hover {
+  transform: translateY(-2px);
+}
+
+.tonito-boton-flotante:focus-visible {
+  outline: 3px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+/* Panel de chat minimalista */
+.tonito-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 84px;
+  z-index: 1150;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  height: 500px;
+  max-height: calc(100vh - 112px);
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color: #0f172a;
+}
+
+.tonito-encabezado {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  background-color: #ffffff;
+  border-bottom: 1px solid #f1f5f9;
+  color: #0f172a;
+  flex-shrink: 0;
+}
+
+.tonito-encabezado-icono {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0f2a4a 0%, #0284c7 100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.tonito-encabezado-textos {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.tonito-encabezado-titulo {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f2a4a;
+}
+
+.tonito-encabezado-subtitulo {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.tonito-panel .tonito-btn-nueva {
+  color: #64748b;
+  text-transform: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+.tonito-panel .tonito-btn-nueva:hover {
+  background-color: #f1f5f9;
+  color: #0f2a4a;
+}
+
+.tonito-panel .tonito-btn-nueva.Mui-disabled {
+  color: #cbd5e1;
+}
+
+.tonito-panel .tonito-btn-cerrar {
+  color: #64748b;
+}
+
+.tonito-panel .tonito-btn-cerrar:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.tonito-mensajes {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background-color: #ffffff;
+}
+
+.tonito-burbuja {
+  max-width: 86%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tonito-burbuja-asistente {
+  align-self: flex-start;
+  background-color: #f8fafc;
+  border: 1px solid #f1f5f9;
+  border-bottom-left-radius: 4px;
+}
+
+/* Respuesta formateada (negritas, títulos y viñetas como elementos de React) */
+.tonito-md {
+  white-space: normal;
+}
+
+.tonito-md > * + * {
+  margin-top: 6px;
+}
+
+.tonito-md-parrafo,
+.tonito-md-titulo {
+  margin: 0;
+}
+
+.tonito-md-titulo {
+  font-weight: 700;
+  color: #0f2a4a;
+}
+
+.tonito-md-lista {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.tonito-md-lista li + li {
+  margin-top: 2px;
+}
+
+.tonito-md-lista li.tonito-md-anidado {
+  margin-left: 14px;
+  list-style-type: circle;
+}
+
+.tonito-md strong {
+  font-weight: 700;
+}
+
+.tonito-burbuja-usuario {
+  align-self: flex-end;
+  background-color: #0284c7;
+  color: #ffffff;
+  border-bottom-right-radius: 4px;
+}
+
+.tonito-estado {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 12.5px;
+}
+
+.tonito-panel .tonito-error {
+  margin: 8px 12px 0;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.tonito-sugerencias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 12px 0;
+  flex-shrink: 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.tonito-sugerencia {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.tonito-sugerencia:hover:not(:disabled) {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f2a4a;
+}
+
+.tonito-sugerencia:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tonito-adjunto-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  margin: 6px 12px 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: #f0f9ff;
+  border: 1px solid #bae6fd;
+  color: #0369a1;
+  font-size: 11.5px;
+  font-weight: 600;
+  align-self: flex-start;
+}
+
+.tonito-adjunto-nombre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tonito-adjunto-quitar {
+  border: none;
+  background: transparent;
+  color: #0369a1;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.tonito-panel .tonito-btn-adjuntar {
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.tonito-panel .tonito-btn-adjuntar:hover {
+  color: #0284c7;
+  background-color: #f0f9ff;
+}
+
+.tonito-entrada {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  flex-shrink: 0;
+}
+
+.tonito-panel .tonito-btn-enviar {
+  background-color: #0284c7;
+  color: #ffffff;
+  margin-bottom: 2px;
+}
+
+.tonito-panel .tonito-btn-enviar:hover {
+  background-color: #0369a1;
+}
+
+.tonito-panel .tonito-btn-enviar.Mui-disabled {
+  background-color: #cbd5e1;
+  color: #ffffff;
+}
+
+/* Pantallas chicas: el panel ocupa el ancho disponible */
+@media (max-width: 480px) {
+  .tonito-panel {
+    right: 16px;
+    left: 16px;
+    bottom: 80px;
+    width: auto;
+    max-width: none;
+  }
+
+  .tonito-boton-flotante {
+    right: 16px;
+    bottom: 16px;
+  }
+}

@@ -19,6 +19,7 @@ const JefaCanalesWhatsApp = lazy(() => import('./JefaCanalesWhatsApp'));
 const GuiaTecnicaComercial = lazy(() => import('../ejecutiva/GuiaTecnicaComercial'));
 const SeguimientoCrm = lazy(() => import('../ejecutiva/SeguimientoCrm'));
 const FormatosSheets = lazy(() => import('../ejecutiva/FormatosSheets'));
+const TonitoAsistenteFlotante = lazy(() => import('../asistente_ai/TonitoAsistenteFlotante'));
 
 /**
  * Shell principal para el rol JEFA_VENTAS (Dirección Comercial).
@@ -115,6 +116,13 @@ export default function JefaVentasShell({ user, onLogout, onUserUpdated }) {
             )}
           </CargaDiferida>
         </main>
+      </div>
+
+      {/* Toñito (asistente IA flotante) con la pestaña activa del shell; se conserva al cambiar de pestaña */}
+      <div className="tonito-carga">
+        <CargaDiferida>
+          <TonitoAsistenteFlotante activeTab={activeTab} user={user} entorno="JEFA_VENTAS" />
+        </CargaDiferida>
       </div>
     </div>
   );

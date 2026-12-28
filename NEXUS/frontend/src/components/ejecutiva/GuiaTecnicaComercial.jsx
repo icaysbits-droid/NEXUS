@@ -1,6 +1,9 @@
 import { useState, useMemo } from 'react';
 import EjecutivaNav from './EjecutivaNav';
 import SvgIcon from '@mui/material/SvgIcon';
+import CircularProgress from '@mui/material/CircularProgress';
+import Alert from '@mui/material/Alert';
+import { aiAsistenteService } from '../../services/aiAsistenteService';
 import {
   GUIA_NORMAS_ANALISIS,
   REGLAS_COMERCIALES_VEF04,
@@ -60,7 +63,35 @@ export default function GuiaTecnicaComercial({
   const [busqueda, setBusqueda] = useState('');
   const [filtroMatriz, setFiltroMatriz] = useState('TODAS');
   const [expandidaId, setExpandidaId] = useState('nom-002-semarnat-1996');
-  const [vistaSeccion, setVistaSeccion] = useState('NORMAS'); // 'NORMAS' | 'REGLAS' | 'ACREDITACIONES'
+  const [vistaSeccion, setVistaSeccion] = useState('NORMAS'); // 'NORMAS' | 'REGLAS' | 'ACREDITACIONES' | 'ASISTENTE_IA'
+  const [preguntaIa, setPreguntaIa] = useState('');
+  const [matrizIa, setMatrizIa] = useState('TODAS');
+  const [consultandoIa, setConsultandoIa] = useState(false);
+  const [errorIa, setErrorIa] = useState('');
+  const [historialIa, setHistorialIa] = useState([]);
+
+  const handlePreguntarIa = async (textoOverride = null) => {
+    const pregunta = (textoOverride ?? preguntaIa).trim();
+    if (!pregunta || consultandoIa) return;
+    setErrorIa('');
+    setConsultandoIa(true);
+    if (!textoOverride) setPreguntaIa('');
+    setHistorialIa((prev) => [...prev, { rol: 'usuario', texto: pregunta }]);
+    try {
+      const res = await aiAsistenteService.consultarGuiaTecnica({
+        pregunta,
+        matriz: matrizIa,
+      });
+      setHistorialIa((prev) => [
+        ...prev,
+        { rol: 'asistente', texto: res.respuesta, modelo: res.modelo },
+      ]);
+    } catch (err) {
+      setErrorIa(err instanceof Error ? err.message : 'No se pudo consultar al asistente IA.');
+    } finally {
+      setConsultandoIa(false);
+    }
+  };
 
   const normasFiltradas = useMemo(() => {
     const q = busqueda.toLowerCase().trim();
@@ -106,7 +137,8 @@ export default function GuiaTecnicaComercial({
           {[
             { id: 'NORMAS', label: 'Normas y Parámetros' },
             { id: 'REGLAS', label: 'Reglas Comerciales (VEF-04)' },
-            { id: 'ACREDITACIONES', label: 'Acreditaciones EMA / Aprobaciones' }
+            { id: 'ACREDITACIONES', label: 'Acreditaciones EMA / Aprobaciones' },
+            { id: 'ASISTENTE_IA', label: 'Asistente IA (Gemini)' }
           ].map((tab) => {
             const active = vistaSeccion === tab.id;
             return (
@@ -502,6 +534,153 @@ export default function GuiaTecnicaComercial({
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {vistaSeccion === 'ASISTENTE_IA' && (
+        <div className="core-panel-card" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '15px', color: '#0f2a4a', fontWeight: 800 }}>
+                Asistente Técnico Comercial (Gemini · Vertex AI)
+              </h3>
+              <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                Consulta dudas sobre normas, matrices, modelos analíticos activos en catálogo y recomendaciones comerciales.
+              </p>
+            </div>
+            <select
+              value={matrizIa}
+              onChange={(e) => setMatrizIa(e.target.value)}
+              style={{
+                padding: '6px 10px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                color: '#334155',
+              }}
+            >
+              {MATRIZ_TABS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  Contexto: {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {[
+              '¿Qué modelos tenemos para descarga de aguas residuales (NOM-001 o NOM-002)?',
+              '¿Qué análisis manejamos para alimentos y cuál es su precio base?',
+              '¿Qué diferencia hay entre muestreo puntual y compuesto de 24h?',
+            ].map((ej) => (
+              <button
+                key={ej}
+                type="button"
+                disabled={consultandoIa}
+                onClick={() => void handlePreguntarIa(ej)}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: '999px',
+                  border: '1px solid #bae6fd',
+                  backgroundColor: '#f0f9ff',
+                  color: '#0369a1',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {ej}
+              </button>
+            ))}
+          </div>
+
+          {errorIa && (
+            <Alert severity="error" onClose={() => setErrorIa('')}>
+              {errorIa}
+            </Alert>
+          )}
+
+          <div
+            style={{
+              minHeight: '220px',
+              maxHeight: '420px',
+              overflowY: 'auto',
+              backgroundColor: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '10px',
+              padding: '14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            {historialIa.length === 0 ? (
+              <div style={{ color: '#64748b', fontSize: '13px', textAlign: 'center', marginTop: '60px' }}>
+                Escribe una pregunta técnica o elige un ejemplo rápido arriba para probar el agente.
+              </div>
+            ) : (
+              historialIa.map((item, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    alignSelf: item.rol === 'usuario' ? 'flex-end' : 'flex-start',
+                    maxWidth: '85%',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    backgroundColor: item.rol === 'usuario' ? '#0284c7' : '#ffffff',
+                    color: item.rol === 'usuario' ? '#ffffff' : '#0f172a',
+                    border: item.rol === 'usuario' ? 'none' : '1px solid #e2e8f0',
+                    fontSize: '13px',
+                    lineHeight: 1.5,
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {item.texto}
+                </div>
+              ))
+            )}
+            {consultandoIa && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#64748b', fontSize: '12.5px' }}>
+                <CircularProgress size={16} />
+                Consultando a Gemini...
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handlePreguntarIa();
+            }}
+            style={{ display: 'flex', gap: '10px' }}
+          >
+            <input
+              type="text"
+              value={preguntaIa}
+              onChange={(e) => setPreguntaIa(e.target.value)}
+              placeholder="Pregunta sobre normas, parámetros, tiempos o modelos de ICAYS..."
+              className="core-search-input"
+              style={{ flex: 1 }}
+              disabled={consultandoIa}
+            />
+            <button
+              type="submit"
+              disabled={consultandoIa || !preguntaIa.trim()}
+              style={{
+                padding: '9px 18px',
+                borderRadius: '8px',
+                border: 'none',
+                backgroundColor: consultandoIa || !preguntaIa.trim() ? '#94a3b8' : '#0f2a4a',
+                color: '#ffffff',
+                fontWeight: 700,
+                fontSize: '13px',
+                cursor: consultandoIa || !preguntaIa.trim() ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {consultandoIa ? 'Consultando...' : 'Preguntar'}
+            </button>
+          </form>
         </div>
       )}
     </div>

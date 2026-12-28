@@ -17,6 +17,7 @@ import './css/SupervisionBandejas.css';
 import './css/SeguimientoCrm.css';
 import './css/FormatosSheets.css';
 import './css/FormatoCanvaEditor.css';
+import './components/asistente_ai/TonitoAsistenteFlotante.css';
 import CargaDiferida from './components/comun/CargaDiferida.jsx';
 import { getActiveSession, clearAuthSession, parseJwt } from './services/auth.js';
 import { purgarCacheFirmasLocal } from './services/firmaService';
@@ -37,6 +38,8 @@ const SeguimientoCrm = lazy(() => import('./components/ejecutiva/SeguimientoCrm.
 const ModelosEjecutiva = lazy(() => import('./components/ejecutiva/ModelosEjecutiva.jsx'));
 const GuiaTecnicaComercial = lazy(() => import('./components/ejecutiva/GuiaTecnicaComercial.jsx'));
 const FormatosSheets = lazy(() => import('./components/ejecutiva/FormatosSheets.jsx'));
+// Toñito (asistente IA flotante) de la Ejecutiva; la Jefa de Ventas lo monta en su propio shell
+const TonitoAsistenteFlotante = lazy(() => import('./components/asistente_ai/TonitoAsistenteFlotante.jsx'));
 
 function App() {
   const [session, setSession] = useState({ token: null, user: null });
@@ -138,72 +141,80 @@ function App() {
         </CargaDiferida>
       ) : (
         // 4. Entorno de Ejecutiva de Ventas (Comercial)
-        <CargaDiferida pantallaCompleta resetKey={activeTab}>
-          {activeTab === 'lista-general' ? (
-            <ListaGeneralEjecutiva
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : activeTab === 'cotizaciones' ? (
-            <CotizacionEjecutiva
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : activeTab === 'generar-ss' ? (
-            <GenerarSsEjecutiva
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : activeTab === 'crm' ? (
-            <SeguimientoCrm
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : activeTab === 'supervision' ? (
-            <SupervisionEjecutiva
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : activeTab === 'modelos' ? (
-            <ModelosEjecutiva
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : activeTab === 'guia-tecnica' ? (
-            <GuiaTecnicaComercial
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : activeTab === 'formatos' ? (
-            <FormatosSheets
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          ) : (
-            <ClientesEjecutiva
-              user={session.user}
-              onLogout={handleLogout}
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-            />
-          )}
-        </CargaDiferida>
+        <>
+          <CargaDiferida pantallaCompleta resetKey={activeTab}>
+            {activeTab === 'lista-general' ? (
+              <ListaGeneralEjecutiva
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : activeTab === 'cotizaciones' ? (
+              <CotizacionEjecutiva
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : activeTab === 'generar-ss' ? (
+              <GenerarSsEjecutiva
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : activeTab === 'crm' ? (
+              <SeguimientoCrm
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : activeTab === 'supervision' ? (
+              <SupervisionEjecutiva
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : activeTab === 'modelos' ? (
+              <ModelosEjecutiva
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : activeTab === 'guia-tecnica' ? (
+              <GuiaTecnicaComercial
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : activeTab === 'formatos' ? (
+              <FormatosSheets
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            ) : (
+              <ClientesEjecutiva
+                user={session.user}
+                onLogout={handleLogout}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+              />
+            )}
+          </CargaDiferida>
+          {/* Fuera del CargaDiferida de la pantalla: la conversación se conserva al cambiar de pestaña */}
+          <div className="tonito-carga">
+            <CargaDiferida>
+              <TonitoAsistenteFlotante activeTab={activeTab} user={session.user} />
+            </CargaDiferida>
+          </div>
+        </>
       )}
     </div>
   );
