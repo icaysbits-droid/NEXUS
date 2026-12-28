@@ -1,46 +1,34 @@
-﻿import { useState, useMemo } from 'react';
+﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import EjecutivaNav from './EjecutivaNav';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
+import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
+import Snackbar from '@mui/material/Snackbar';
 import SvgIcon from '@mui/material/SvgIcon';
 import Tooltip from '@mui/material/Tooltip';
-import Dialog from '@mui/material/Dialog';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogContent from '@mui/material/DialogContent';
-import DialogActions from '@mui/material/DialogActions';
-import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
-import FormControl from '@mui/material/FormControl';
-import InputLabel from '@mui/material/InputLabel';
+import SolicitudServicioDrawer from './SolicitudServicioDrawer';
 import SolicitudServicioPdfModal from './SolicitudServicioPdfModal';
 import { useCotizaciones } from '../../hooks/useCotizaciones';
-import { useClientes } from '../../hooks/useClientes';
+import { solicitudServicioService } from '../../services/solicitudServicioService';
 import '../../css/EjecutivaDashboard.css';
 import '../../css/clientes_eject.css';
 import '../../css/ListaGeneral.css';
 import '../../css/core_control.css';
 import '../../css/Cotizaciones.css';
 
-function BoltIcon(props) {
-  return (
-    <SvgIcon {...props} sx={{ fontSize: 16 }}>
-      <path d="M11 21h-1l1-7H7.5c-.88 0-.33-.75-.31-.78C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.9 17.14 11 21 11 21z" />
-    </SvgIcon>
-  );
-}
-
 function EyeIcon(props) {
   return (
-    <SvgIcon {...props} sx={{ fontSize: 15 }}>
+    <SvgIcon {...props} sx={{ fontSize: 16 }}>
       <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" />
     </SvgIcon>
   );
 }
 
-function SearchIcon(props) {
+function EditIcon(props) {
   return (
-    <SvgIcon {...props} sx={{ fontSize: 18 }}>
-      <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" />
+    <SvgIcon {...props} sx={{ fontSize: 16 }}>
+      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
     </SvgIcon>
   );
 }
@@ -53,198 +41,108 @@ function PlusIcon(props) {
   );
 }
 
-// Datos demo precargados en caso de que las cotizaciones estén vacías
-const DEMO_ITEMS = [
-  {
-    id: 'cot-demo-1',
-    folio: 'COT-1102',
-    folio_ss: null,
-    cliente_nombre: 'COCA-COLA FEMSA (GRUPO EMBOTELLADOR)',
-    cliente_rfc: 'PRO840512KL9',
-    cliente_clave: 'CLI-002',
-    modelo_nombre: 'NOM-001 (Color y Tox) Compuesta 24h [LA05312]',
-    matriz: 'AGUA RESIDUAL',
-    monto_total: 14200.0,
-    fecha_emision: '2026-11-15',
-    estatus_ss: 'PENDIENTE',
-  },
-  {
-    id: 'cot-demo-2',
-    folio: 'COT-0994',
-    folio_ss: 'SS-2026-029',
-    cliente_nombre: 'COCA-COLA FEMSA (GRUPO EMBOTELLADOR)',
-    cliente_rfc: 'PRO840512KL9',
-    cliente_clave: 'CLI-002',
-    modelo_nombre: 'NOM-011 Ruido Laboral + NOM-025 Iluminación [LB00662]',
-    matriz: 'HIGIENE',
-    monto_total: 21500.0,
-    fecha_emision: '2026-10-12',
-    estatus_ss: 'CONCLUIDA',
-  },
-  {
-    id: 'cot-demo-3',
-    folio: 'COT-1089',
-    folio_ss: 'SS-2026-031',
-    cliente_nombre: 'GRUPO WALMART MÉXICO',
-    cliente_rfc: 'NWM9709244W4',
-    cliente_clave: 'CLI-001',
-    modelo_nombre: 'NOM-002 Aguas Residuales (Compuesta 24h) [LA05315]',
-    matriz: 'AGUAS',
-    monto_total: 18900.0,
-    fecha_emision: '2026-11-18',
-    estatus_ss: 'EN PROCESO',
-  },
-];
+const formatMoney = (v) =>
+  Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function GenerarSsEjecutiva({
-  user,
-  onLogout,
-  activeTab = 'generar-ss',
-  setActiveTab,
-}) {
-  const { cotizaciones, loading } = useCotizaciones();
-  const { clientes } = useClientes();
+export default function GenerarSsEjecutiva({ user, onLogout, activeTab = 'generar-ss', setActiveTab }) {
+  const { cotizaciones } = useCotizaciones();
+  const [solicitudes, setSolicitudes] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
+  const [busqueda, setBusqueda] = useState('');
 
-  const [search, setSearch] = useState('');
-  const [filterType, setFilterType] = useState('TODAS'); // 'TODAS' | 'PENDIENTES' | 'CON_SS'
-  const [ssRegistry, setSsRegistry] = useState(() => {
+  // Drawer de emisión / edición VEF-01
+  const [drawerAbierto, setDrawerAbierto] = useState(false);
+  const [solicitudEditar, setSolicitudEditar] = useState(null);
+  const [folioSugerido, setFolioSugerido] = useState('');
+  const [ultimoConsecutivo, setUltimoConsecutivo] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+
+  // Modal de vista previa PDF VEF-01
+  const [ssPreview, setSsPreview] = useState(null);
+  const [toast, setToast] = useState({ open: false, severity: 'success', message: '' });
+
+  const cargarSolicitudes = useCallback(async () => {
+    setCargando(true);
+    setErrorCarga('');
     try {
-      const saved = localStorage.getItem('nexus_ss_registry');
-      return saved ? JSON.parse(saved) : {};
+      const data = await solicitudServicioService.listar();
+      setSolicitudes(data);
+    } catch (err) {
+      setErrorCarga(err instanceof Error ? err.message : 'No se pudieron cargar las Solicitudes de Servicio.');
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void cargarSolicitudes();
+  }, [cargarSolicitudes]);
+
+  const cotizacionesElegibles = useMemo(
+    () => (Array.isArray(cotizaciones) ? cotizaciones.filter((c) => Boolean(c.cliente?.id || c.clienteId)) : []),
+    [cotizaciones],
+  );
+
+  const solicitudesFiltradas = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    if (!q) return solicitudes;
+    return solicitudes.filter((s) => {
+      const folio = (s.folioSs || '').toLowerCase();
+      const cotFolio = (s.cotizacion?.folio || '').toLowerCase();
+      const cliente = (s.cliente?.razonSocial || '').toLowerCase();
+      const clave = (s.cliente?.claveCliente || '').toLowerCase();
+      return folio.includes(q) || cotFolio.includes(q) || cliente.includes(q) || clave.includes(q);
+    });
+  }, [solicitudes, busqueda]);
+
+  const abrirDrawerNueva = async () => {
+    setSolicitudEditar(null);
+    let siguiente = '';
+    let ultimo = null;
+    try {
+      const info = await solicitudServicioService.obtenerSiguienteFolio();
+      siguiente = info.siguienteFolio || '';
+      ultimo = info.ultimoNumero;
     } catch {
-      return {};
+      siguiente = '';
     }
-  });
-
-  // Modal para ver PDF
-  const [pdfModalOpen, setPdfModalOpen] = useState(false);
-  const [selectedServicioPdf, setSelectedServicioPdf] = useState(null);
-  const [selectedCarpetaPdf, setSelectedCarpetaPdf] = useState(null);
-
-  // Modal para generar nueva SS directa
-  const [modalNuevaSsOpen, setModalNuevaSsOpen] = useState(false);
-  const [selectedCotId, setSelectedCotId] = useState('');
-
-  // Siguiente folio de SS sugerido
-  const getNextSsFolio = () => {
-    const existingCount = Object.keys(ssRegistry).length + 32;
-    const year = new Date().getFullYear();
-    const pad = String(existingCount).padStart(3, '0');
-    return `SS-${year}-${pad}`;
+    setFolioSugerido(siguiente);
+    setUltimoConsecutivo(ultimo);
+    setDrawerAbierto(true);
   };
 
-  // Combinar cotizaciones reales del backend con demo items
-  const combinedItems = useMemo(() => {
-    const realItems = (cotizaciones || []).map((c) => {
-      const savedSs = ssRegistry[c.id || c.folio];
-      return {
-        id: c.id,
-        folio: c.folio || `COT-${c.id}`,
-        folio_ss: savedSs?.folio_ss || null,
-        cliente_nombre: c.clienteNombre || c.cliente?.nombreComercial || 'Cliente General',
-        cliente_rfc: c.cliente?.rfc || '',
-        cliente_clave: c.cliente?.claveCliente || 'CLI',
-        modelo_nombre: c.modeloNombre || c.modeloBase?.nombre || 'Servicio Analítico',
-        matriz: c.matriz || c.modeloBase?.matriz || 'AGUA',
-        monto_total: Number(c.montoTotal || c.subtotal || 0),
-        fecha_emision: c.fechaEmision || new Date().toISOString().split('T')[0],
-        estatus_ss: savedSs ? 'GENERADA' : 'PENDIENTE',
-      };
-    });
+  const abrirDrawerEditar = (ss) => {
+    setSolicitudEditar(ss);
+    setFolioSugerido(ss.folioSs || '');
+    setUltimoConsecutivo(null);
+    setDrawerAbierto(true);
+  };
 
-    const existingFolios = new Set(realItems.map((r) => r.folio));
-    const nonDuplicatedDemo = DEMO_ITEMS.filter((d) => !existingFolios.has(d.folio)).map((d) => {
-      const savedSs = ssRegistry[d.folio];
-      return savedSs
-        ? { ...d, folio_ss: savedSs.folio_ss, estatus_ss: 'GENERADA' }
-        : d;
-    });
-
-    return [...realItems, ...nonDuplicatedDemo];
-  }, [cotizaciones, ssRegistry]);
-
-  // Filtrado por texto y por estatus
-  const filteredItems = useMemo(() => {
-    return combinedItems.filter((item) => {
-      const matchesSearch =
-        (item.folio && item.folio.toLowerCase().includes(search.toLowerCase())) ||
-        (item.folio_ss && item.folio_ss.toLowerCase().includes(search.toLowerCase())) ||
-        (item.cliente_nombre && item.cliente_nombre.toLowerCase().includes(search.toLowerCase())) ||
-        (item.modelo_nombre && item.modelo_nombre.toLowerCase().includes(search.toLowerCase()));
-
-      if (!matchesSearch) return false;
-
-      if (filterType === 'PENDIENTES') {
-        return !item.folio_ss;
-      }
-      if (filterType === 'CON_SS') {
-        return !!item.folio_ss;
-      }
-      return true;
-    });
-  }, [combinedItems, search, filterType]);
-
-  // Generar Solicitud de Servicio
-  const handleGenerarSs = (item) => {
-    const nextFolio = getNextSsFolio();
-    const updatedRegistry = {
-      ...ssRegistry,
-      [item.id || item.folio]: {
-        folio_ss: nextFolio,
-        fecha_generacion: new Date().toLocaleDateString('es-MX'),
-        estatus: 'CONCLUIDA',
-      },
-    };
-    setSsRegistry(updatedRegistry);
+  const handleGuardarSolicitud = async (payload, idEditar) => {
+    setGuardando(true);
     try {
-      localStorage.setItem('nexus_ss_registry', JSON.stringify(updatedRegistry));
-    } catch (e) {
-      console.warn('Error al persistir registro de SS:', e);
+      const guardada = idEditar
+        ? await solicitudServicioService.actualizar(idEditar, payload)
+        : await solicitudServicioService.crear(payload);
+
+      setDrawerAbierto(false);
+      await cargarSolicitudes();
+      setSsPreview(guardada);
+      setToast({
+        open: true,
+        severity: 'success',
+        message: idEditar
+          ? `Solicitud de Servicio No. ${guardada.folioSs} actualizada.`
+          : `Solicitud de Servicio No. ${guardada.folioSs} emitida correctamente.`,
+      });
+    } finally {
+      setGuardando(false);
     }
-
-    // Abrir directamente el visor PDF para ver la SS recién generada
-    handleVerPdf({
-      ...item,
-      folio_ss: nextFolio,
-    });
   };
-
-  // Abrir visor PDF
-  const handleVerPdf = (item) => {
-    const carpeta = {
-      clave_cliente: item.cliente_clave || 'CLI-001',
-      razon_social_matriz: item.cliente_nombre,
-      rfc_matriz: item.cliente_rfc || 'RFC-ICAYS-999',
-      telefono: '55-5283-0100',
-    };
-
-    const servicio = {
-      folio_cotizacion: item.folio,
-      folio_ss: item.folio_ss || getNextSsFolio(),
-      razon_social_servicio: item.cliente_nombre,
-      direccion_muestreo: 'Instalaciones del Cliente / Domicilio Fiscal',
-      encargado: `${user?.nombre || 'Ejecutiva'} ${user?.apellido || 'Comercial'}`,
-      norma_modelo: item.modelo_nombre,
-      matriz: item.matriz,
-      fecha: item.fecha_emision,
-      vigencia: '30 Días Naturales',
-      monto: item.monto_total,
-      estatus: 'ACEPTADO',
-    };
-
-    setSelectedCarpetaPdf(carpeta);
-    setSelectedServicioPdf(servicio);
-    setPdfModalOpen(true);
-  };
-
-  // Estadísticas rápidas
-  const totalCotizaciones = combinedItems.length;
-  const totalConSs = combinedItems.filter((i) => !!i.folio_ss).length;
-  const totalPendientes = combinedItems.filter((i) => !i.folio_ss).length;
 
   return (
     <div className="ejecutiva-layout">
-      {/* Barra de Navegación Lateral */}
       <EjecutivaNav
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -252,336 +150,155 @@ export default function GenerarSsEjecutiva({
         onLogout={onLogout}
       />
 
-      {/* Contenido Principal */}
       <main className="ejecutiva-main">
         <div className="cotizaciones-container">
-          {/* Encabezado homologado con Cotizaciones */}
-          <header className="cotizaciones-header">
-            <div className="cotizaciones-titulo">
-              <h2>Módulo de Solicitudes de Servicio (SS)</h2>
-              <p className="cotizaciones-subtitulo">
-                Emisión oficial, consulta y trazabilidad de Solicitudes de Servicio técnicas a partir de cotizaciones comerciales
+          <header
+            className="cotizaciones-header"
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}
+          >
+            <div>
+              <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 800, color: '#0f2a4a' }}>
+                Solicitudes de Servicio (VEF-01)
+              </h1>
+              <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
+                Emisión oficial de Solicitudes de Servicio ligadas a cotizaciones, con consecutivo editable y formato PDF VEF-01.
               </p>
             </div>
 
             <Button
               variant="contained"
-              size="small"
               startIcon={<PlusIcon />}
-              onClick={() => setModalNuevaSsOpen(true)}
+              onClick={() => void abrirDrawerNueva()}
               sx={{
                 textTransform: 'none',
-                fontWeight: 600,
-                borderRadius: '8px',
+                fontWeight: 700,
+                borderRadius: '10px',
                 backgroundColor: '#0284c7',
-                '&:hover': { backgroundColor: '#0369a1' },
+                px: 2.2,
               }}
             >
-              Generar SS
+              Nueva Solicitud de Servicio
             </Button>
           </header>
 
-          {/* Tabla de Solicitudes de Servicio homologada con core-panel-card */}
-          <div className="core-panel-card">
-            <div className="core-panel-toolbar">
-              <div className="core-toolbar-filters">
-                <input
-                  type="text"
-                  placeholder="Buscar por folio cotización, folio SS, cliente o modelo..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="core-search-input"
-                  style={{ minWidth: '320px' }}
-                />
-                <select
-                  value={filterType}
-                  onChange={(e) => setFilterType(e.target.value)}
-                  className="core-select-filter"
-                >
-                  <option value="TODAS">Todos los estatus ({combinedItems.length})</option>
-                  <option value="PENDIENTES">Pendientes de SS ({totalPendientes})</option>
-                  <option value="CON_SS">Con SS Generada ({totalConSs})</option>
-                </select>
-              </div>
+          {errorCarga && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {errorCarga}
+            </Alert>
+          )}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 600 }}>
-                  {filteredItems.length} registros
-                </span>
-              </div>
+          <div className="core-panel-card" style={{ padding: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '14px', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar por No. de SS, folio de cotización, clave o cliente..."
+                className="core-search-input"
+                style={{ minWidth: '300px', flex: '1 1 300px' }}
+              />
+              <span style={{ fontSize: '12.5px', color: '#64748b', fontWeight: 600 }}>
+                {solicitudesFiltradas.length} solicitud(es) emitida(s)
+              </span>
             </div>
 
-            <div className="core-table-wrap">
-              <table className="core-table">
-                <colgroup>
-                  <col style={{ width: '130px' }} />
-                  <col style={{ width: '160px' }} />
-                  <col style={{ minWidth: '300px' }} />
-                  <col style={{ width: '250px' }} />
-                  <col style={{ width: '120px' }} />
-                  <col style={{ width: '140px' }} />
-                  <col style={{ width: '120px' }} />
-                  <col style={{ width: '120px' }} />
-                  <col style={{ width: '130px' }} />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Folio Cotización</th>
-                    <th>Solicitud de Servicio (SS)</th>
-                    <th>Cliente</th>
-                    <th>Modelo Base</th>
-                    <th>Matriz</th>
-                    <th>Monto Total (MXN)</th>
-                    <th>Emisión</th>
-                    <th style={{ textAlign: 'center' }}>Estatus</th>
-                    <th style={{ textAlign: 'center' }}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredItems.length === 0 ? (
+            {cargando ? (
+              <div style={{ textAlign: 'center', padding: '32px' }}>
+                <CircularProgress size={26} />
+              </div>
+            ) : solicitudesFiltradas.length === 0 ? (
+              <Alert severity="info">
+                Aún no hay Solicitudes de Servicio registradas. Haz clic en <strong>Nueva Solicitud de Servicio</strong> para abrir el drawer de registro y capturar el último número de SS que llevan.
+              </Alert>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="clientes-table" style={{ width: '100%' }}>
+                  <thead>
                     <tr>
-                      <td colSpan={9} style={{ textAlign: 'center', padding: '36px', color: '#64748b' }}>
-                        No hay solicitudes o cotizaciones {search ? 'que coincidan con la búsqueda' : 'en la cartera'}.
-                      </td>
+                      <th>No. SS</th>
+                      <th>Fecha</th>
+                      <th>Cotización</th>
+                      <th>Cliente</th>
+                      <th>Facturar</th>
+                      <th>Forma de Pago</th>
+                      <th style={{ textAlign: 'right' }}>Total MXN</th>
+                      <th style={{ textAlign: 'center' }}>Acciones</th>
                     </tr>
-                  ) : (
-                    filteredItems.map((item) => {
-                      const hasSS = !!item.folio_ss;
-                      const matrizLower = (item.matriz || 'aguas').toLowerCase();
-                      const matrizClass = matrizLower.includes('agua')
-                        ? 'aguas'
-                        : matrizLower.includes('emis')
-                        ? 'emisiones'
-                        : '';
-
-                      return (
-                        <tr key={item.id || item.folio}>
-                          <td style={{ fontWeight: 800, color: '#0284c7', whiteSpace: 'nowrap' }}>
-                            {item.folio}
-                          </td>
-                          <td>
-                            {hasSS ? (
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  padding: '2px 8px',
-                                  borderRadius: '6px',
-                                  fontSize: '11.5px',
-                                  fontWeight: 700,
-                                  background: '#eff6ff',
-                                  color: '#0284c7',
-                                  border: '1px solid #bae6fd',
-                                  fontFamily: 'monospace',
-                                }}
-                              >
-                                ⚡ {item.folio_ss}
-                              </span>
-                            ) : (
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  padding: '2px 8px',
-                                  borderRadius: '6px',
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                  background: '#f1f5f9',
-                                  color: '#64748b',
-                                }}
-                              >
-                                Sin SS
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                              {item.cliente_nombre}
-                            </div>
-                            {item.cliente_rfc && (
-                              <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                RFC: {item.cliente_rfc}
-                              </div>
-                            )}
-                          </td>
-                          <td style={{ color: '#334155', fontSize: '13px' }}>
-                            {item.modelo_nombre}
-                          </td>
-                          <td>
-                            <span className={`matriz-badge ${matrizClass}`}>
-                              {item.matriz || 'AGUAS'}
-                            </span>
-                          </td>
-                          <td style={{ fontWeight: 800, color: '#0f172a' }}>
-                            ${Number(item.monto_total || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
-                          </td>
-                          <td style={{ color: '#64748b', fontSize: '12px' }}>
-                            {item.fecha_emision}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <span className={`status-cot ${hasSS ? 'aprobada' : 'pendiente'}`}>
-                              {hasSS ? 'EMITIDA' : 'PENDIENTE'}
-                            </span>
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {hasSS ? (
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                startIcon={<EyeIcon />}
-                                onClick={() => handleVerPdf(item)}
-                                sx={{
-                                  borderColor: '#0284c7',
-                                  color: '#0284c7',
-                                  textTransform: 'none',
-                                  fontWeight: 600,
-                                  fontSize: '11.5px',
-                                  borderRadius: '6px',
-                                  py: 0.3,
-                                  px: 1.2,
-                                  backgroundColor: '#eff6ff',
-                                  '&:hover': {
-                                    backgroundColor: '#e0f2fe',
-                                    borderColor: '#0369a1',
-                                  },
-                                }}
-                              >
-                                Ver PDF
-                              </Button>
-                            ) : (
-                              <Button
-                                size="small"
-                                variant="contained"
-                                startIcon={<BoltIcon />}
-                                onClick={() => handleGenerarSs(item)}
-                                sx={{
-                                  backgroundColor: '#059669',
-                                  color: '#ffffff',
-                                  textTransform: 'none',
-                                  fontWeight: 600,
-                                  fontSize: '11.5px',
-                                  borderRadius: '6px',
-                                  py: 0.3,
-                                  px: 1.2,
-                                  boxShadow: 'none',
-                                  '&:hover': {
-                                    backgroundColor: '#047857',
-                                  },
-                                }}
-                              >
-                                Generar SS
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        {/* Modal Diálogo para Generar SS rápida */}
-        <Dialog
-          open={modalNuevaSsOpen}
-          onClose={() => setModalNuevaSsOpen(false)}
-          maxWidth="sm"
-          fullWidth
-          PaperProps={{
-            sx: { borderRadius: '16px', padding: '12px 6px' },
-          }}
-        >
-          <DialogTitle sx={{ fontWeight: 800, color: '#082548', fontSize: '18px' }}>
-            Generar Solicitud de Servicio (SS)
-          </DialogTitle>
-          <DialogContent>
-            <p style={{ color: '#64748b', fontSize: '14px', marginBottom: '20px' }}>
-              Selecciona una cotización autorizada de tu cartera comercial para emitir su Solicitud de Servicio técnica oficial:
-            </p>
-
-            <FormControl fullWidth size="small" sx={{ mb: 2 }}>
-              <InputLabel id="cotizacion-select-label">Cotización Autorizada</InputLabel>
-              <Select
-                labelId="cotizacion-select-label"
-                value={selectedCotId}
-                label="Cotización Autorizada"
-                onChange={(e) => setSelectedCotId(e.target.value)}
-              >
-                {combinedItems
-                  .filter((i) => !i.folio_ss)
-                  .map((c) => (
-                    <MenuItem key={c.id || c.folio} value={c.id || c.folio}>
-                      <strong>{c.folio}</strong> - {c.cliente_nombre} (${Number(c.monto_total).toLocaleString('es-MX', { minimumFractionDigits: 2 })})
-                    </MenuItem>
-                  ))}
-              </Select>
-            </FormControl>
-
-            {selectedCotId && (
-              <div
-                style={{
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '10px',
-                  padding: '14px',
-                  fontSize: '13px',
-                }}
-              >
-                <div style={{ fontWeight: 700, color: '#082548', marginBottom: '4px' }}>
-                  Folio de SS que se asignará:
-                </div>
-                <div style={{ fontFamily: 'monospace', fontWeight: 800, color: '#1d4ed8', fontSize: '15px' }}>
-                  ⚡ {getNextSsFolio()}
-                </div>
+                  </thead>
+                  <tbody>
+                    {solicitudesFiltradas.map((ss) => (
+                      <tr key={ss.id}>
+                        <td style={{ fontWeight: 800, color: '#0f2a4a' }}>{ss.folioSs}</td>
+                        <td>{ss.fechaEmision}</td>
+                        <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{ss.cotizacion?.folio || '—'}</td>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{ss.cliente?.razonSocial || '—'}</div>
+                          <div style={{ fontSize: '11.5px', color: '#64748b' }}>{ss.cliente?.claveCliente || ''}</div>
+                        </td>
+                        <td>{ss.facturar ? 'SI' : 'NO'}</td>
+                        <td>{ss.formaPago || '—'}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>
+                          ${formatMoney(ss.total)}
+                        </td>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <Tooltip title="Ver / Imprimir PDF VEF-01" arrow>
+                            <IconButton
+                              size="small"
+                              onClick={() => setSsPreview(ss)}
+                              sx={{ color: '#0284c7' }}
+                            >
+                              <EyeIcon />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Editar Solicitud de Servicio" arrow>
+                            <IconButton
+                              size="small"
+                              onClick={() => abrirDrawerEditar(ss)}
+                              sx={{ color: '#475569' }}
+                            >
+                              <EditIcon />
+                            </IconButton>
+                          </Tooltip>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
-          </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button
-              onClick={() => {
-                setModalNuevaSsOpen(false);
-                setSelectedCotId('');
-              }}
-              sx={{ color: '#64748b', textTransform: 'none', fontWeight: 600 }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="contained"
-              disabled={!selectedCotId}
-              onClick={() => {
-                const targetItem = combinedItems.find((i) => (i.id || i.folio) === selectedCotId);
-                if (targetItem) {
-                  handleGenerarSs(targetItem);
-                }
-                setModalNuevaSsOpen(false);
-                setSelectedCotId('');
-              }}
-              sx={{
-                backgroundColor: '#059669',
-                color: '#ffffff',
-                textTransform: 'none',
-                fontWeight: 700,
-                borderRadius: '8px',
-                px: 2.5,
-                '&:hover': { backgroundColor: '#047857' },
-              }}
-            >
-              Emitir SS Oficial
-            </Button>
-          </DialogActions>
-        </Dialog>
-
-        {/* Modal Visor PDF de Solicitud de Servicio */}
-        <SolicitudServicioPdfModal
-          open={pdfModalOpen}
-          onClose={() => setPdfModalOpen(false)}
-          carpeta={selectedCarpetaPdf}
-          servicio={selectedServicioPdf}
-        />
+          </div>
+        </div>
       </main>
+
+      {/* Drawer lateral de registro / edición VEF-01 */}
+      <SolicitudServicioDrawer
+        open={drawerAbierto}
+        onClose={() => setDrawerAbierto(false)}
+        solicitudEditar={solicitudEditar}
+        cotizacionesElegibles={cotizacionesElegibles}
+        folioSugerido={folioSugerido}
+        ultimoConsecutivo={ultimoConsecutivo}
+        guardando={guardando}
+        onGuardar={handleGuardarSolicitud}
+      />
+
+      {/* Visor PDF Oficial VEF-01 */}
+      <SolicitudServicioPdfModal
+        open={Boolean(ssPreview)}
+        onClose={() => setSsPreview(null)}
+        solicitud={ssPreview}
+      />
+
+      <Snackbar
+        open={toast.open}
+        autoHideDuration={5000}
+        onClose={() => setToast((p) => ({ ...p, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert severity={toast.severity} variant="filled" onClose={() => setToast((p) => ({ ...p, open: false }))}>
+          {toast.message}
+        </Alert>
+      </Snackbar>
     </div>
   );
 }

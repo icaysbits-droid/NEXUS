@@ -1,5 +1,8 @@
 import { useRef } from 'react';
 import SvgIcon from '@mui/material/SvgIcon';
+import logoIcaysOficial from '../../assets/iconos/icays_logo_oficial.png';
+import { numeroALetrasMXN } from '../../utils/cotizacionVef04';
+import { formatearDireccionClienteSs } from '../../services/solicitudServicioService';
 
 function PdfFileIcon(props) {
   return (
@@ -25,35 +28,78 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-const formatCurrency = (amount) =>
+const formatCurrency = (amount, decimals = 2) =>
   Number(amount || 0).toLocaleString('es-MX', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
 
-export default function SolicitudServicioPdfModal({ open, onClose, carpeta, servicio }) {
+const formatFechaMx = (iso) => {
+  if (!iso) return '—';
+  const parts = String(iso).split('T')[0].split('-');
+  if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  return String(iso);
+};
+
+/**
+ * Visor / Impresión PDF del Formato Oficial VEF-01 (Solicitud de Servicios).
+ * Soporta tanto la entidad persistida `solicitud` (PostgreSQL) como la firma heredada (`carpeta` + `servicio`).
+ */
+export default function SolicitudServicioPdfModal({ open, onClose, solicitud, carpeta, servicio }) {
   const sheetRef = useRef(null);
 
-  if (!open || !carpeta || !servicio) return null;
+  if (!open) return null;
+  if (!solicitud && (!carpeta || !servicio)) return null;
 
-  const folioSS = servicio.folio_ss || 'SS-PENDIENTE';
-  const fileName = `SS_${folioSS}_${carpeta.clave_cliente || 'CLI'}.pdf`;
+  // Normalizar datos para soportar ambos orígenes sin romper pantallas existentes
+  const folioSS = solicitud?.folioSs || servicio?.folio_ss || 'SS-PENDIENTE';
+  const fechaEmision = formatFechaMx(solicitud?.fechaEmision || servicio?.fecha_emision || new Date().toISOString().slice(0, 10));
+  const claveCliente = solicitud?.cliente?.claveCliente || carpeta?.clave_cliente || '—';
+  const razonSocial = solicitud?.cliente?.razonSocial || carpeta?.razon_social || 'Cliente';
+  const direccion = solicitud?.cliente
+    ? formatearDireccionClienteSs(solicitud.cliente)
+    : (carpeta?.direccion || 'Sin dirección registrada');
+  const rfc = solicitud?.cliente?.rfc || carpeta?.rfc || '—';
+  const telefono = solicitud?.cliente?.telefono || carpeta?.telefono || '—';
+  const atencion = solicitud?.atencion || '—';
+  const giro = solicitud?.giro || '—';
+  const facturarTexto = solicitud ? (solicitud.facturar ? 'SI' : 'NO') : 'SI';
+  const formaPago = solicitud?.formaPago || 'CONTADO';
+  const tiempoEntregaDias = solicitud?.tiempoEntregaDias || 10;
 
-  const subtotal = Number(servicio.monto || 0);
-  const iva = subtotal * 0.16;
-  const total = subtotal + iva;
+  const claveSgc = solicitud?.claveSgc || 'VEF-01';
+  const revisionSgc = solicitud?.revisionSgc || '14';
+  const fechaSgc = solicitud?.fechaSgc || '23/07/23';
+  const actualizacionSgc = solicitud?.actualizacionSgc || '00';
+
+  const partidas = Array.isArray(solicitud?.partidas) && solicitud.partidas.length > 0
+    ? solicitud.partidas
+    : [
+        {
+          cantidad: 1,
+          clave: servicio?.modelo || 'SERV',
+          descripcion: servicio?.descripcion || servicio?.modelo || 'Servicio analítico',
+          norma: '',
+          precioUnitario: Number(servicio?.monto || 0),
+          importe: Number(servicio?.monto || 0),
+        },
+      ];
+
+  const subtotal = solicitud ? Number(solicitud.subtotal || 0) : Number(servicio?.monto || 0);
+  const descuento = solicitud ? Number(solicitud.descuento || 0) : 0;
+  const impuesto = solicitud ? Number(solicitud.impuesto || 0) : Math.max(0, subtotal - descuento) * 0.16;
+  const total = solicitud ? Number(solicitud.total || 0) : Math.max(0, subtotal - descuento) + impuesto;
+  const totalEnLetras = numeroALetrasMXN(total);
+
+  const fileName = `VEF-01_SS_${folioSS}_${claveCliente}.pdf`;
 
   const handlePrintPdf = () => {
     if (!sheetRef.current) return;
-    const printWindow = window.open('', '_blank', 'width=960,height=780');
+    const printWindow = window.open('', '_blank', 'width=960,height=820');
     if (!printWindow) {
       window.print();
       return;
     }
-
-    const stylesHtml = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-      .map((el) => el.outerHTML)
-      .join('\n');
 
     printWindow.document.open();
     printWindow.document.write(`<!doctype html>
@@ -61,246 +107,285 @@ export default function SolicitudServicioPdfModal({ open, onClose, carpeta, serv
   <head>
     <meta charset="UTF-8" />
     <title>${escapeHtml(fileName)}</title>
-    ${stylesHtml}
     <style>
-      body {
-        margin: 0;
-        padding: 16px;
-        background: #ffffff !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-      .ss-pdf-sheet {
-        box-shadow: none !important;
-        margin: 0 auto !important;
-        width: 100% !important;
-        max-width: 816px !important;
-        min-height: auto !important;
-        padding: 20px 28px !important;
-      }
-      @page {
-        size: letter;
-        margin: 12mm;
-      }
+      @page { size: letter portrait; margin: 12mm; }
+      body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; font-size: 11px; }
+      .vef01-sheet { width: 100%; max-width: 780px; margin: 0 auto; }
+      table { border-collapse: collapse; width: 100%; }
     </style>
   </head>
   <body>
     ${sheetRef.current.outerHTML}
+    <script>
+      window.onload = function() {
+        setTimeout(function() { window.focus(); window.print(); }, 250);
+      };
+    </script>
   </body>
 </html>`);
     printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-    }, 250);
   };
 
   return (
-    <div className="ss-pdf-overlay" onClick={onClose}>
-      <div className="ss-pdf-viewer" onClick={(e) => e.stopPropagation()}>
-        {/* Barra superior de visor PDF */}
-        <header className="ss-pdf-toolbar">
-          <div className="ss-pdf-toolbar-left">
-            <span className="ss-pdf-file-badge">
-              <PdfFileIcon />
-            </span>
-            <div className="ss-pdf-file-meta">
-              <span className="ss-pdf-filename">{fileName}</span>
-              <span className="ss-pdf-file-sub">Formato Oficial de Solicitud de Servicio (SS)</span>
-            </div>
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1400,
+        backgroundColor: 'rgba(15, 23, 42, 0.65)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '20px',
+      }}
+      onClick={onClose}
+    >
+      <div
+        style={{
+          backgroundColor: '#f1f5f9',
+          borderRadius: '14px',
+          width: '100%',
+          maxWidth: '900px',
+          maxHeight: '92vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Barra superior de acciones */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '12px 18px',
+            backgroundColor: '#0f2a4a',
+            color: '#ffffff',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '14px' }}>
+            <PdfFileIcon />
+            <span>Solicitud de Servicios ({claveSgc}) — No. {folioSS}</span>
           </div>
-
-          <div className="ss-pdf-toolbar-center">
-            <span className="ss-pdf-page-indicator">1 / 1</span>
-          </div>
-
-          <div className="ss-pdf-toolbar-actions">
+          <div style={{ display: 'flex', gap: '8px' }}>
             <button
               type="button"
-              className="ss-pdf-btn-print"
               onClick={handlePrintPdf}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 14px',
+                borderRadius: '8px',
+                border: 'none',
+                backgroundColor: '#0284c7',
+                color: '#ffffff',
+                fontWeight: 700,
+                fontSize: '12.5px',
+                cursor: 'pointer',
+              }}
             >
               <PrintIcon />
-              <span>Imprimir / Guardar PDF</span>
+              Imprimir / Guardar PDF
             </button>
             <button
               type="button"
-              className="ss-pdf-btn-close"
               onClick={onClose}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255,255,255,0.3)',
+                backgroundColor: 'transparent',
+                color: '#ffffff',
+                fontWeight: 600,
+                fontSize: '12.5px',
+                cursor: 'pointer',
+              }}
             >
-              Cerrar ✕
+              Cerrar
             </button>
           </div>
-        </header>
+        </div>
 
-        {/* Área de visualización con hoja tamaño carta */}
-        <div className="ss-pdf-canvas">
-          <article ref={sheetRef} className="ss-pdf-sheet">
-            {/* Encabezado institucional + Bloque de Control */}
-            <div className="ss-sheet-header">
-              <div className="ss-sheet-brand">
-                <div className="ss-sheet-logo-mark">ICAYS</div>
-                <div className="ss-sheet-brand-texts">
-                  <span className="ss-sheet-system-tag">SISTEMA COMERCIAL Y OPERATIVO NEXUS</span>
-                  <h1>SOLICITUD DE SERVICIO (SS)</h1>
-                  <p>Orden Interna de Muestreo, Recepción y Análisis de Laboratorio</p>
+        {/* Hoja oficial VEF-01 */}
+        <div style={{ overflowY: 'auto', padding: '24px' }}>
+          <div
+            ref={sheetRef}
+            className="vef01-sheet"
+            style={{
+              backgroundColor: '#ffffff',
+              color: '#000000',
+              padding: '26px 30px',
+              margin: '0 auto',
+              maxWidth: '790px',
+              minHeight: '980px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+              fontFamily: 'Arial, Helvetica, sans-serif',
+              fontSize: '11px',
+              lineHeight: 1.35,
+            }}
+          >
+            <div>
+              {/* 1. Encabezado Corporativo VEF-01 */}
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', marginBottom: '10px' }}>
+                <img
+                  src={logoIcaysOficial}
+                  alt="ICAYS"
+                  style={{ width: '98px', height: 'auto', objectFit: 'contain' }}
+                />
+
+                <div style={{ flex: 1, textAlign: 'center', paddingTop: '2px' }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: 700, letterSpacing: '0.2px' }}>
+                    INGENIERIA DE CONTROL AMBIENTAL Y SANEAMIENTO, S.A. DE C.V.
+                  </div>
+                  <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '2px' }}>
+                    Laboratorio de Calidad Ambiental
+                  </div>
+                  <div style={{ fontSize: '17px', fontWeight: 800, marginTop: '2px' }}>
+                    Solicitud de Servicios
+                  </div>
+                </div>
+
+                <div style={{ textAlign: 'left', fontSize: '9.5px', fontWeight: 700, minWidth: '108px', lineHeight: 1.45 }}>
+                  <div>Clave: {claveSgc}</div>
+                  <div>Revisión: {revisionSgc}</div>
+                  <div style={{ color: '#dc2626' }}>Fecha: {fechaSgc}</div>
+                  <div style={{ color: '#dc2626' }}>Actualizacion: {actualizacionSgc}</div>
                 </div>
               </div>
 
-              <div className="ss-sheet-control-box">
-                <div className="ss-control-row">
-                  <span className="ss-control-label">FOLIO SS:</span>
-                  <span className="ss-control-value ss-control-folio">{folioSS}</span>
-                </div>
-                <div className="ss-control-row">
-                  <span className="ss-control-label">COTIZACIÓN:</span>
-                  <span className="ss-control-value">{servicio.folio_cotizacion || '—'}</span>
-                </div>
-                <div className="ss-control-row">
-                  <span className="ss-control-label">FECHA EMISIÓN:</span>
-                  <span className="ss-control-value">{servicio.fecha || '—'}</span>
-                </div>
-                <div className="ss-control-row">
-                  <span className="ss-control-label">VIGENCIA:</span>
-                  <span className="ss-control-value">{servicio.vigencia || '—'}</span>
-                </div>
+              {/* 2. Número de Solicitud */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '36px', marginBottom: '8px', fontSize: '12.5px', fontWeight: 800 }}>
+                <span>Solicitud de Servicio No.:</span>
+                <span style={{ fontSize: '14px' }}>{folioSS}</span>
               </div>
-            </div>
 
-            {/* Sección 1: Datos del Cliente y Facturación */}
-            <section className="ss-sheet-section">
-              <h2 className="ss-section-title">1. DATOS DEL CLIENTE Y FACTURACIÓN</h2>
-              <div className="ss-info-grid">
-                <div className="ss-info-cell">
-                  <span className="ss-cell-label">Clave de Cliente</span>
-                  <span className="ss-cell-value">{carpeta.clave_cliente || '—'}</span>
-                </div>
-                <div className="ss-info-cell">
-                  <span className="ss-cell-label">Grupo / Carpeta</span>
-                  <span className="ss-cell-value">{carpeta.nombre_carpeta || '—'}</span>
-                </div>
-                <div className="ss-info-cell ss-col-span-2">
-                  <span className="ss-cell-label">Razón Social de Facturación</span>
-                  <span className="ss-cell-value">
-                    {servicio.razon_social_servicio || carpeta.razon_social_matriz || '—'}
-                  </span>
-                </div>
-                <div className="ss-info-cell">
-                  <span className="ss-cell-label">RFC</span>
-                  <span className="ss-cell-value">{carpeta.rfc_matriz || '—'}</span>
-                </div>
-                <div className="ss-info-cell">
-                  <span className="ss-cell-label">Teléfono</span>
-                  <span className="ss-cell-value">{carpeta.telefono || '—'}</span>
-                </div>
-                <div className="ss-info-cell ss-col-span-2">
-                  <span className="ss-cell-label">Estatus Expediente VEF-20</span>
-                  <span className="ss-cell-value">{carpeta.vef20_estatus || 'Pendiente'}</span>
-                </div>
-              </div>
-            </section>
-
-            {/* Sección 2: Datos del Sitio de Muestreo y Contacto */}
-            <section className="ss-sheet-section">
-              <h2 className="ss-section-title">2. DATOS DEL SITIO DE MUESTREO Y CONTACTO</h2>
-              <div className="ss-info-grid">
-                <div className="ss-info-cell ss-col-span-2">
-                  <span className="ss-cell-label">Dirección de Muestreo</span>
-                  <span className="ss-cell-value">{servicio.direccion_muestreo || 'Por confirmar con el cliente'}</span>
-                </div>
-                <div className="ss-info-cell">
-                  <span className="ss-cell-label">Encargado / Contacto en Sitio</span>
-                  <span className="ss-cell-value">{servicio.encargado || '—'}</span>
-                </div>
-                <div className="ss-info-cell">
-                  <span className="ss-cell-label">Matriz Analítica</span>
-                  <span className="ss-cell-value">{servicio.matriz || 'AGUAS'}</span>
-                </div>
-              </div>
-            </section>
-
-            {/* Sección 3: Alcance Analítico y Desglose */}
-            <section className="ss-sheet-section">
-              <h2 className="ss-section-title">3. ALCANCE ANALÍTICO Y DESGLOSE ECONÓMICO</h2>
-              <table className="ss-sheet-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '64px', textAlign: 'center' }}>Partida</th>
-                    <th>Análisis / Modelo Normativo</th>
-                    <th style={{ width: '115px', textAlign: 'center' }}>Matriz</th>
-                    <th style={{ width: '135px', textAlign: 'right' }}>Subtotal (MXN)</th>
-                  </tr>
-                </thead>
+              {/* 3. Datos del Cliente y Condiciones */}
+              <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '8px', fontSize: '10.5px' }}>
                 <tbody>
                   <tr>
-                    <td style={{ textAlign: 'center', fontWeight: 700 }}>1</td>
-                    <td>{servicio.norma_modelo || '—'}</td>
-                    <td style={{ textAlign: 'center', fontWeight: 700 }}>{servicio.matriz || '—'}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 700 }}>${formatCurrency(subtotal)}</td>
+                    <td style={{ width: '11%', fontWeight: 700, padding: '2px 4px 2px 0' }}>Cliente:</td>
+                    <td style={{ width: '53%', padding: '2px 4px' }}>
+                      {claveCliente} &nbsp;&nbsp; {razonSocial}
+                    </td>
+                    <td style={{ width: '16%', textAlign: 'center', padding: '2px 4px' }}>
+                      ( &nbsp;&nbsp; {claveCliente} &nbsp;&nbsp; )
+                    </td>
+                    <td style={{ width: '20%', textAlign: 'right', padding: '2px 0' }}>
+                      <strong>Fecha:</strong> &nbsp; {fechaEmision}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={{ fontWeight: 700, padding: '2px 4px 2px 0', verticalAlign: 'top' }}>Dirección:</td>
+                    <td colSpan={3} style={{ padding: '2px 4px' }}>{direccion}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ fontWeight: 700, padding: '2px 4px 2px 0' }}>R.F.C.:</td>
+                    <td style={{ padding: '2px 4px' }}>{rfc}</td>
+                    <td style={{ fontWeight: 700, padding: '2px 4px' }}>Facturar:</td>
+                    <td style={{ padding: '2px 0' }}>{facturarTexto}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ fontWeight: 700, padding: '2px 4px 2px 0' }}>Teléfono:</td>
+                    <td style={{ padding: '2px 4px' }}>{telefono}</td>
+                    <td style={{ fontWeight: 700, padding: '2px 4px' }}>Forma de Pago:</td>
+                    <td style={{ padding: '2px 0' }}>{formaPago}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ fontWeight: 700, padding: '2px 4px 2px 0' }}>Atención:</td>
+                    <td colSpan={3} style={{ padding: '2px 4px' }}>{atencion}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ fontWeight: 700, padding: '2px 4px 2px 0' }}>Giro:</td>
+                    <td colSpan={3} style={{ padding: '2px 4px' }}>{giro}</td>
                   </tr>
                 </tbody>
               </table>
 
-              <div className="ss-sheet-totals">
-                <div className="ss-total-line">
-                  <span>Subtotal:</span>
-                  <span>${formatCurrency(subtotal)} MXN</span>
-                </div>
-                <div className="ss-total-line">
-                  <span>IVA (16%):</span>
-                  <span>${formatCurrency(iva)} MXN</span>
-                </div>
-                <div className="ss-total-line ss-total-grand">
-                  <span>Total Autorizado:</span>
-                  <span>${formatCurrency(total)} MXN</span>
-                </div>
+              {/* 4. Tiempo de Entrega */}
+              <div style={{ margin: '6px 0 10px', fontSize: '10.5px' }}>
+                <strong>Tiempo de Entrega de Resultado:</strong> &nbsp;&nbsp;
+                <span>{tiempoEntregaDias}</span> &nbsp;&nbsp;&nbsp;&nbsp;
+                <strong>días hábiles a partir de la Fecha de Muestreo o Recepción de la Muestra.</strong>
               </div>
-            </section>
 
-            {/* Sección 4: Condiciones Generales de Operación y Cadena de Custodia */}
-            <section className="ss-sheet-section">
-              <h2 className="ss-section-title">4. CONDICIONES GENERALES DE OPERACIÓN Y CADENA DE CUSTODIA</h2>
-              <ul className="ss-conditions-list">
-                <li>
-                  La programación de muestreo en campo queda sujeta a la validación del expediente VEF-20 y confirmación de acceso a instalaciones por parte del contacto designado.
-                </li>
-                <li>
-                  Todas las muestras recolectadas deberán quedar registradas en la Cadena de Custodia oficial con hora de toma, preservación, número de recipientes y firma del responsable en sitio.
-                </li>
-                <li>
-                  Los resultados analíticos se emitirán exclusivamente bajo la Razón Social de Facturación declarada en la presente Solicitud de Servicio y conforme a la norma especificada.
-                </li>
-              </ul>
-            </section>
+              {/* 5. Tabla de Partidas (6 columnas exactas VEF-01) */}
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10px' }}>
+                <thead>
+                  <tr style={{ borderTop: '1px solid #000', borderBottom: '1px solid #000' }}>
+                    <th style={{ width: '9%', textAlign: 'left', padding: '5px 4px' }}>CANTIDAD</th>
+                    <th style={{ width: '11%', textAlign: 'left', padding: '5px 4px' }}>CLAVE</th>
+                    <th style={{ width: '42%', textAlign: 'left', padding: '5px 4px' }}>DESCRIPCIÓN</th>
+                    <th style={{ width: '18%', textAlign: 'left', padding: '5px 4px' }}>NORMA</th>
+                    <th style={{ width: '10%', textAlign: 'right', padding: '5px 4px' }}>PRECIO U</th>
+                    <th style={{ width: '10%', textAlign: 'right', padding: '5px 4px' }}>IMPORTE</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {partidas.map((p, idx) => {
+                    const cantNum = Number(p.cantidad || 0);
+                    const puNum = Number(p.precioUnitario || 0);
+                    const impNum = p.importe != null ? Number(p.importe) : cantNum * puNum;
+                    return (
+                      <tr key={p.id || idx} style={{ verticalAlign: 'top' }}>
+                        <td style={{ padding: '4px 4px' }}>
+                          {Number.isInteger(cantNum) ? cantNum : cantNum.toFixed(2)}
+                        </td>
+                        <td style={{ padding: '4px 4px' }}>{p.clave || ''}</td>
+                        <td style={{ padding: '4px 4px', whiteSpace: 'pre-wrap' }}>{p.descripcion || ''}</td>
+                        <td style={{ padding: '4px 4px', fontSize: '9.5px' }}>{p.norma || ''}</td>
+                        <td style={{ padding: '4px 4px', textAlign: 'right' }}>{formatCurrency(puNum, 3)}</td>
+                        <td style={{ padding: '4px 4px', textAlign: 'right' }}>{formatCurrency(impNum, 2)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-            {/* Sección 5: Bloques de Firmas */}
-            <section className="ss-sheet-section ss-signatures-section">
-              <h2 className="ss-section-title">5. AUTORIZACIÓN Y FIRMAS DE CONFORMIDAD</h2>
-              <div className="ss-signatures-grid">
-                <div className="ss-signature-box">
-                  <div className="ss-signature-line" />
-                  <span className="ss-signature-role">Ejecutiva Comercial</span>
-                  <span className="ss-signature-sub">Emisión y Seguimiento · ICAYS</span>
-                </div>
-                <div className="ss-signature-box">
-                  <div className="ss-signature-line" />
-                  <span className="ss-signature-role">Conformidad del Cliente</span>
-                  <span className="ss-signature-sub">{servicio.encargado || 'Representante Autorizado'}</span>
-                </div>
-                <div className="ss-signature-box">
-                  <div className="ss-signature-line" />
-                  <span className="ss-signature-role">Recepción de Laboratorio / Muestreo</span>
-                  <span className="ss-signature-sub">Validación Operativa y Cadena de Custodia</span>
-                </div>
+            {/* 6. Pie de Totales e Importe con Letra */}
+            <div style={{ marginTop: '24px', borderTop: '1px solid #cbd5e1', paddingTop: '10px' }}>
+              <div style={{ fontSize: '10px', fontWeight: 600, marginBottom: '8px' }}>
+                {totalEnLetras}
               </div>
-            </section>
-
-            {/* Pie de página del formato */}
-            <footer className="ss-sheet-footer">
-              <span>ICAYS · Sistema NEXUS — Documento de Solicitud de Servicio</span>
-              <span>Página 1 de 1</span>
-            </footer>
-          </article>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <table style={{ width: '240px', borderCollapse: 'collapse', fontSize: '11px' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ fontWeight: 700, padding: '2px 8px' }}>Subtotal</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, padding: '2px 4px' }}>
+                        {formatCurrency(subtotal, 2)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={{ fontWeight: 700, padding: '2px 8px' }}>Descuento</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, padding: '2px 4px' }}>
+                        {formatCurrency(descuento, 2)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={{ fontWeight: 700, padding: '2px 8px' }}>Impuesto</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, padding: '2px 4px' }}>
+                        {formatCurrency(impuesto, 2)}
+                      </td>
+                    </tr>
+                    <tr style={{ borderTop: '1.5px solid #000' }}>
+                      <td style={{ fontWeight: 800, padding: '4px 8px' }}>Total &nbsp;&nbsp;&nbsp;&nbsp; $</td>
+                      <td style={{ textAlign: 'right', fontWeight: 800, padding: '4px 4px' }}>
+                        {formatCurrency(total, 2)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
